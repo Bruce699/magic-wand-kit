@@ -83,3 +83,15 @@ test('two positions inside one exact element stay distinct', async () => {
   assert.deepEqual(references.map(ref => ref.candidates[0][0]), [0, 0]);
   assert.deepEqual(references.map(ref => ref.point), [[.1, .45], [.92, .47]]);
 });
+
+test('a multi-second word cannot name a precise target across a pause', async () => {
+  const { createPointingTrace, recordPoint, buildPointingReport } = await runtime;
+  const trace = createPointingTrace();
+  recordPoint(trace, { t: 0, gap: 'no-target' });
+  recordTarget(recordPoint, trace, mapHeading, 4850, 5350, [.2, .5]);
+  const report = reportOf(buildPointingReport, trace, [word('Put', 100, 400), word('this…', 400, 5350)], 5500);
+  const [segment] = report.segments;
+  assert.deepEqual(segment.candidates.map(([id]) => id), [0]);
+  assert.deepEqual(segment.references, [{ text: 'this…', start: 400, end: 5350, candidates: [], ambiguous: true }]);
+  assert.equal(segment.ambiguous, true);
+});

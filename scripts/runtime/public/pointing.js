@@ -1,4 +1,5 @@
 const maxContinuousSample = 180;
+const maxReferenceWordSpan = 1200;
 const referenceWords = new Set(['this', 'these', 'that', 'those', 'here', 'there']);
 const referenceFollowers = new Set(['one', 'ones', 'part', 'side']);
 
@@ -126,6 +127,11 @@ function referenceAnchors(words, visits, trace, duration) {
     const start = Math.min(duration, word.start);
     const end = Math.min(duration, last.end);
     if (end <= start) continue;
+    // A long alignment can include a pause. Keep the window for inspection without naming a target.
+    if (word.end - word.start > maxReferenceWordSpan || last.end - last.start > maxReferenceWordSpan) {
+      result.push({ text, start, end, candidates: [], ambiguous: true });
+      continue;
+    }
     const rank = rankWindow(visits, trace.targets, Math.max(0, start - 200),
       Math.min(duration, end + 220), [start, end]);
     const anchor = { text, start, end, candidates: rank.candidates, ambiguous: rank.ambiguous };
@@ -183,6 +189,7 @@ export function buildPointingReport(entry, spoken) {
     durationMs: entry.duration,
     transcript,
     speech: {
+      ...(entry.speechEngine && { engine: entry.speechEngine }),
       error: entry.speechError || (transcript ? null : 'no-speech'),
       detail: entry.speechDetail || null,
       timing: !transcript ? 'unavailable' : speechTiming(entry.localSpeech, words),

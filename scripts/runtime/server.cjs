@@ -33,7 +33,9 @@ let voice;
 function receiveVoiceEvent(event) {
   if (event.id !== recording?.id) return;
   if (event.type === 'level') return;
-  if (event.type === 'ready') Object.assign(recording, { readyAt: event.startedAt, state: 'listening' });
+  if (event.type === 'permission' && typeof event.message === 'string') recording.status = event.message;
+  if (event.type === 'engine') recording.engine = event.name;
+  if (event.type === 'ready') Object.assign(recording, { readyAt: event.startedAt, state: 'listening', status: undefined });
   if (event.type === 'words') recording.words = event.words;
   if (event.type === 'error') recording.error = event.message;
   if (event.type === 'done') Object.assign(recording, { words: event.words ?? recording.words, state: 'done' });

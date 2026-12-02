@@ -17,7 +17,7 @@ While recording, hold the trackpad click or primary mouse button and drag to dra
 
 Project mode wraps a loopback HTTP(S) preview without editing project files. A project's embedding or script policies can limit the shortcut and pointing. If that happens, explain the limitation and offer the standalone canvas. Native apps and externally hosted pages need a local browser preview for project pointing.
 
-On macOS the runner builds the bundled on-device dictation helper if Apple Command Line Tools are available. The helper may ask for microphone and Speech Recognition permission on first use. When it is unavailable, speech relies on browser support. The runner stores reports and delivery receipts per chat and prints the report directory.
+On macOS the runner builds the on-device dictation helper with Xcode or the Command Line Tools. It prefers Apple SpeechAnalyzer on supported systems and can download the Apple speech model for the selected language on first use. It falls back to Apple’s legacy on-device recognizer where available. The helper may ask for microphone permission or legacy Speech Recognition permission. If the helper cannot be built, speech relies on browser support. The runner stores reports and delivery receipts per chat and prints the report directory.
 
 ## Use recorded feedback
 

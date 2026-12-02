@@ -78,6 +78,7 @@ function makeNativeVoice(entry, { caption, update }) {
     try {
       const state = await requestJSON('/voice?id=' + encodeURIComponent(entry.id));
       if (closed) return;
+      if (state.engine) entry.speechEngine = state.engine;
       if (state.error) {
         entry.speechError = 'native-dictation';
         entry.speechDetail = state.error;
@@ -86,6 +87,7 @@ function makeNativeVoice(entry, { caption, update }) {
       entry.segments = new Map(wordSegments(state.words || [], offset, state.state === 'done').map((segment, index) => [index, segment]));
       if (entry.segments.size) update();
       else if (state.state === 'listening' && !entry.stopping) caption('Listening…');
+      else if (state.state === 'starting' && state.status && !entry.stopping) caption(state.status);
       if (state.state === 'done') {
         if (state.error) caption('Dictation unavailable', state.error);
         finish();
