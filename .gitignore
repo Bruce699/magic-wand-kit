@@ -1,0 +1,4 @@
+.DS_Store
+*.app/
+feedback/
+.magic-wand-chat.json

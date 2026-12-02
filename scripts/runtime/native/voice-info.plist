@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>magic-wand-dictation</string>
+  <key>CFBundleIdentifier</key>
+  <string>local.magicwand.dictation</string>
+  <key>CFBundleName</key>
+  <string>Magic Wand Dictation</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Record dictation when you start a Magic Wand recording.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Transcribe Magic Wand recordings on this Mac.</string>
+</dict>
+</plist>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Magic Wand Kit"
+  short_description: "Point, speak, and send feedback to this chat"
+  default_prompt: "Use $magic-wand-kit to open a pointing and dictation overlay for my current project and send finished recordings to this chat."
