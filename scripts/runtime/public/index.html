@@ -10,11 +10,6 @@
   <script type="module" src="/feedback.js"></script>
 </head>
 <body>
-  <header class="app-bar" data-interface="Header">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span>Magic Wand Kit</div>
-    <div class="app-mode" id="chat-status" role="status"><i aria-hidden="true"></i><span>Checking chat…</span></div>
-  </header>
-
   <main id="viewport" aria-label="Everyday canvas" tabindex="0">
     <div id="grid"></div>
     <section id="world" aria-labelledby="canvas-title">
@@ -26,21 +21,10 @@
     </section>
   </main>
 
-  <footer class="controls" data-interface="Canvas controls">
-    <div class="navigation"><span aria-hidden="true">✥</span> Two fingers to pan <i></i> Pinch to zoom</div>
-    <button type="button" class="wand-hint" id="wand-toggle" aria-pressed="false"><span aria-hidden="true">✦</span> <kbd>R</kbd> <span id="wand-action">Start recording</span></button>
-    <div class="zoom-tools" aria-label="Zoom controls">
-      <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-      <button id="reset" aria-label="Reset view" title="Reset view">100%</button>
-      <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-    </div>
-  </footer>
-
   <canvas id="laser" aria-hidden="true"></canvas>
   <div id="caption" class="caption" hidden>
-    <div class="caption-label" role="status"><i></i><span id="caption-state"></span></div>
-    <div id="caption-text" aria-live="off"></div>
-    <button type="button" id="copy-prompt" hidden>Copy for chat</button>
+    <span class="caption-dot" aria-hidden="true"></span>
+    <span id="caption-text" role="status"></span>
   </div>
 </body>
 </html>

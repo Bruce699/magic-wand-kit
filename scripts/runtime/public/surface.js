@@ -4,3 +4,4 @@ const surface = previewMode ? await import('./project-surface.js') : await impor
 export const canvasState = surface.canvasState;
 export const isCanvasNavigating = surface.isCanvasNavigating;
 export const connectProjectSurface = surface.connectProjectSurface;
+export const setProjectRecording = surface.setProjectRecording;

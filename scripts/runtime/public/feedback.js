@@ -1,16 +1,10 @@
-import { canvasState, isCanvasNavigating, connectProjectSurface } from './surface.js';
+import { canvasState, isCanvasNavigating, connectProjectSurface, setProjectRecording } from './surface.js';
 import { showLaser, hideLaser, clearLaser, laserPoint } from './laser.js';
 import { prepareDictation, requestJSON } from './dictation.js';
 
 const caption = document.querySelector('#caption');
-const captionState = document.querySelector('#caption-state');
 const captionText = document.querySelector('#caption-text');
-const wandToggle = document.querySelector('#wand-toggle');
-const wandAction = document.querySelector('#wand-action');
-const copyPrompt = document.querySelector('#copy-prompt');
 const viewport = document.querySelector('#viewport');
-let pendingPrompt = '';
-let lastLabel = '';
 const sampleInterval = 50;
 const speechDeadline = 3000;
 let pointer = null;
@@ -23,13 +17,10 @@ const normalize = (value) => value.trim().replace(/\s+/g, ' ');
 function announce(label, detail = '', duration = 0) {
   clearTimeout(captionTimer);
   caption.hidden = false;
-  if (lastLabel !== label) {
-    captionState.textContent = label;
-    lastLabel = label;
-  }
-  if (captionText.textContent !== detail) {
-    captionText.textContent = detail;
-    captionText.title = detail;
+  const line = detail || label;
+  if (captionText.textContent !== line) {
+    captionText.textContent = line;
+    captionText.title = line;
     captionText.scrollLeft = captionText.scrollWidth;
   }
   if (duration) captionTimer = setTimeout(() => { caption.hidden = true; }, duration);
@@ -109,7 +100,7 @@ function startVoice(entry) {
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onstart = () => {
-    if (!entry.stopping) announce('Listening', 'Press R to finish.');
+    if (!entry.stopping) announce('Listening…');
   };
   recognition.onaudiostart = () => { if (entry.stopping) stopVoice(entry); };
   recognition.onresult = (event) => {
@@ -128,7 +119,7 @@ function startVoice(entry) {
         confidence: result.isFinal ? result[0].confidence : null,
       });
     }
-    if (!entry.stopping) announce('Listening', transcriptFor(entry));
+    if (!entry.stopping) announce('Listening…', transcriptFor(entry));
   };
   recognition.onerror = (event) => {
     entry.speechError = event.error || 'recognition-error';
@@ -161,10 +152,6 @@ const transcriptFor = entry => phrases(entry).map(segment => segment.text).join(
 
 function start() {
   if (session) return;
-  copyPrompt.hidden = true;
-  pendingPrompt = '';
-  wandToggle.setAttribute('aria-pressed', 'true');
-  wandAction.textContent = 'Stop and send';
   const entry = session = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
@@ -177,7 +164,8 @@ function start() {
     speechError: null,
   };
   showLaser(pointer);
-  announce('Magic Wand', 'Starting microphone…');
+  setProjectRecording?.(true);
+  announce('Starting microphone…');
   sample(entry);
   entry.sampler = setInterval(() => sample(entry), sampleInterval);
   entry.voiceReady = prepareDictation(entry, {
@@ -238,54 +226,39 @@ function reportFrom(entry) {
   };
 }
 
-function download(report) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
-  link.download = `wand-${report.id}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-}
-
 async function stop() {
   const entry = session;
   if (!entry || entry.stopping) return;
   entry.stopping = true;
-  wandToggle.setAttribute('aria-pressed', 'false');
-  wandToggle.disabled = true;
-  wandAction.textContent = 'Finishing…';
   entry.duration = elapsed(entry);
   const last = entry.samples.at(-1);
   if (last?.key) entry.targets.get(last.key).dwellMs += entry.duration - last.t;
   entry.endPage = canvasState();
   clearInterval(entry.sampler);
+  setProjectRecording?.(false);
   hideLaser();
   announce('Finishing', transcriptFor(entry));
   await finishVoice(entry);
   const report = reportFrom(entry);
-  const detail = report.transcript || report.speech.detail || speechMessage(report.speech.error);
   try {
-    if (report.transcript) announce('Sending to this chat', report.transcript);
-    const result = await requestJSON('/feedback', { body: report, timeout: 30000 });
-    if (result.status === 'queued') {
-      announce('Queued in this chat', detail, 5500);
-    } else if (result.status === 'sent') {
-      announce('Sent to this chat', detail, 4800);
-    } else if (result.status === 'no-transcript') {
-      announce('No transcript to send', detail, 6500);
+    const { status } = await requestJSON('/feedback', { body: report, timeout: 30000 });
+    if (status === 'queued' || status === 'sent') {
+      caption.hidden = true;
+    } else if (status === 'no-transcript') {
+      announce(report.speech.detail || speechMessage(report.speech.error), '', 4500);
     } else {
-      pendingPrompt = result.status === 'disconnected' ? (result.prompt || report.transcript) : '';
-      copyPrompt.hidden = !pendingPrompt;
-      announce(result.status === 'unconfirmed' ? 'Chat delivery unconfirmed' : 'Chat unavailable · Saved locally', detail);
+      announce(status === 'unconfirmed' ? 'Saved locally · Chat delivery unconfirmed' : 'Saved locally · Chat unavailable', '', 5000);
     }
   } catch {
-    download(report);
-    announce('Chat delivery unconfirmed · Backup exported', detail, 6500);
+    // Keep unsaved feedback available without triggering a download or another surface.
+    try {
+      localStorage.setItem('magic-wand-unsent-' + report.id, JSON.stringify(report));
+      announce('Saved in this browser · Connection unavailable', '', 5000);
+    } catch {
+      announce('Could not save the recording', '', 5000);
+    }
   } finally {
     session = null;
-    wandToggle.disabled = false;
-    wandAction.textContent = 'Start recording';
   }
 }
 
@@ -293,18 +266,6 @@ function toggleRecording() {
   if (session) void stop();
   else start();
 }
-
-wandToggle.addEventListener('click', toggleRecording);
-copyPrompt.addEventListener('click', async () => {
-  if (!pendingPrompt) return;
-  try {
-    await navigator.clipboard.writeText(pendingPrompt);
-    copyPrompt.hidden = true;
-    announce('Copied · Paste into this chat', captionText.textContent, 4800);
-  } catch {
-    announce('Clipboard unavailable · Saved locally', captionText.textContent);
-  }
-});
 
 function canvasNavigated() {
   if (session && !session.stopping) {
@@ -316,7 +277,6 @@ function canvasNavigated() {
 viewport.addEventListener('canvasnavigate', canvasNavigated);
 addEventListener('pointermove', (event) => {
   pointer = { x: event.clientX, y: event.clientY };
-  if (isCanvasNavigating()) return;
   const events = event.getCoalescedEvents?.();
   for (const point of events?.length ? events : [event]) laserPoint(point.clientX, point.clientY);
 });
@@ -333,9 +293,11 @@ if (connectProjectSurface) {
   void connectProjectSurface({
     point: (position) => {
       pointer = position;
-      if (!isCanvasNavigating()) laserPoint(position.x, position.y);
+      laserPoint(position.x, position.y);
     },
     clear: () => { pointer = null; clearLaser(); },
     navigate: canvasNavigated,
+    toggleRecording,
+    unavailable: () => announce('Project preview unavailable', '', 4500),
   });
 }

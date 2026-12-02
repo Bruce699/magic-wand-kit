@@ -1,13 +1,12 @@
 import { getConfig } from './dictation.js';
 
 const frame = document.querySelector('#project-preview');
-const status = document.querySelector('#preview-status');
-const projectLink = document.querySelector('#original-project');
 const viewport = document.querySelector('#viewport');
-const fallbackStatus = 'Use the Wand button if keyboard or pointing is unavailable.';
 let navigationUntil = 0;
 let currentPage;
 let preview;
+let recordingPort;
+let recordingActive = false;
 
 function string(value, max) {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -37,19 +36,19 @@ function projectPoint(data) {
 export async function connectProjectSurface(callbacks) {
   ({ preview } = await getConfig());
   if (!preview) {
-    status.textContent = 'Project preview unavailable';
+    callbacks.unavailable();
     return;
   }
-  projectLink.href = preview.projectUrl;
-  projectLink.hidden = false;
-  status.textContent = fallbackStatus;
-  let channel;
+  let port;
   addEventListener('message', (event) => {
     if (event.source !== frame.contentWindow || event.origin !== preview.origin ||
         !event.isTrusted || event.data?.type !== 'magic-wand-ready') return;
-    channel?.port1.close();
-    channel = new MessageChannel();
-    channel.port1.onmessage = ({ data }) => {
+    const authenticated = Boolean(preview.bridgeKey && event.data.bridgeKey === preview.bridgeKey && event.ports[0]);
+    if (!authenticated && (event.data.bridgeKey || event.ports.length)) return;
+    port?.close();
+    const readOnly = authenticated ? null : new MessageChannel();
+    port = authenticated ? event.ports[0] : readOnly.port1;
+    port.onmessage = ({ data }) => {
       if (data?.type === 'pointer') {
         const point = projectPoint(data);
         if (point) callbacks.point(point);
@@ -59,13 +58,20 @@ export async function connectProjectSurface(callbacks) {
         navigationUntil = performance.now() + 180;
         callbacks.navigate();
         callbacks.clear();
-      } else if (data?.type === 'connected') {
-        status.textContent = 'Point at the project while you speak';
+      } else if (data?.type === 'toggle-recording' && authenticated) {
+        callbacks.toggleRecording();
       }
     };
-    frame.contentWindow.postMessage({ type: 'magic-wand-port' }, preview.origin, [channel.port2]);
+    if (readOnly) frame.contentWindow.postMessage({ type: 'magic-wand-port' }, preview.origin, [readOnly.port2]);
+    recordingPort = authenticated ? port : null;
+    if (recordingActive) recordingPort?.postMessage({ type: 'recording', active: true });
   });
   frame.src = preview.url;
+}
+
+export function setProjectRecording(active) {
+  recordingActive = active;
+  recordingPort?.postMessage({ type: 'recording', active });
 }
 
 export function isCanvasNavigating() {

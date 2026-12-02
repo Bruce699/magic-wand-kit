@@ -1,25 +1,12 @@
-const chatStatus = document.querySelector('#chat-status');
 let configuration;
-
-function showChatStatus(chat) {
-  if (!chatStatus) return;
-  chatStatus.dataset.ready = String(Boolean(chat?.ready));
-  chatStatus.querySelector('span').textContent = chat?.ready
-    ? (chat.name ? `Linked to ${chat.name}` : 'Chat linked')
-    : 'Chat unavailable';
-}
 
 export function getConfig(fresh = false) {
   if (fresh) configuration = null;
   configuration ??= fetch('/config', { signal: AbortSignal.timeout(6500) }).then(response => {
     if (!response.ok) throw new Error('The local server is unavailable.');
     return response.json();
-  }).then(data => {
-    showChatStatus(data.chat);
-    return data;
   }).catch(() => {
     configuration = null;
-    showChatStatus(null);
     return {};
   });
   return configuration;
@@ -95,7 +82,7 @@ function makeNativeVoice(entry, { caption, update }) {
       const offset = Number.isFinite(state.readyAt) ? state.readyAt - entry.startWall : 0;
       entry.segments = new Map(wordSegments(state.words || [], offset, state.state === 'done').map((segment, index) => [index, segment]));
       if (entry.segments.size) update();
-      else if (state.state === 'listening' && !entry.stopping) caption('Listening', 'Press R to finish.');
+      else if (state.state === 'listening' && !entry.stopping) caption('Listening…');
       if (state.state === 'done') {
         if (state.error) caption('Dictation unavailable', state.error);
         finish();

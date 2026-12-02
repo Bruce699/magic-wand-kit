@@ -4,7 +4,6 @@ import { drawMap } from './map.js';
 const viewport = document.querySelector('#viewport');
 const world = document.querySelector('#world');
 const grid = document.querySelector('#grid');
-const reset = document.querySelector('#reset');
 const camera = { x: 0, y: 0, zoom: 1 };
 let frame = 0;
 let touched = false;
@@ -31,7 +30,6 @@ function paint() {
   world.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${zoom})`;
   grid.style.backgroundSize = `${22 * zoom}px ${22 * zoom}px`;
   grid.style.backgroundPosition = `${x}px ${y}px`;
-  reset.textContent = `${Math.round(zoom * 100)}%`;
 }
 
 const clamp = (number, min, max) => Math.min(max, Math.max(min, number));
@@ -144,9 +142,6 @@ viewport.addEventListener('keydown', (event) => {
   event.preventDefault();
   action();
 });
-document.querySelector('#zoom-in').onclick = () => zoomCenter(1.2);
-document.querySelector('#zoom-out').onclick = () => zoomCenter(1 / 1.2);
-reset.onclick = resetView;
 window.addEventListener('resize', () => touched ? update() : resetView());
 resetView();
 

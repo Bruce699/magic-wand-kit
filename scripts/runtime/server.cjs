@@ -88,7 +88,12 @@ async function handle(request, response) {
         browserKey,
         voice: Boolean(voice),
         chat: { ready: await chat.connect(), name: chat.name },
-        preview: preview && { origin: preview.origin, url: preview.url, projectUrl: values.url, displayUrl: projectDisplayUrl },
+        preview: preview && {
+          origin: preview.origin,
+          url: preview.url,
+          bridgeKey: preview.bridgeKey,
+          displayUrl: projectDisplayUrl,
+        },
       });
     }
     if (url.pathname === '/voice') {

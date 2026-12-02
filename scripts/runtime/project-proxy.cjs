@@ -4,9 +4,11 @@ const https = require('node:https');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const zlib = require('node:zlib');
+const { randomBytes } = require('node:crypto');
 
 const bridgePath = '/__magic_wand__/project-bridge.js';
 const maxHtmlBytes = 12 * 1024 * 1024;
+const metaPattern = /<meta\b(?:[^'"<>]|"[^"]*"|'[^']*')*>/gi;
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
 const decompress = new Map([
   ['gzip', promisify(zlib.gunzip)],
@@ -30,16 +32,33 @@ function bridgeMarkup(html, origin, parentOrigin) {
   const firstScript = html.search(/<script\b/i);
   if (firstScript !== -1 && firstScript < contentStart) return html;
 
-  // A meta CSP protects subsequent markup. Preserve that behavior for the bridge.
-  const meta = /<meta\b(?:[^'"<>]|"[^"]*"|'[^']*')*>/gi;
+  // Inserting after HTTP-equiv declarations also preserves CSP policy names
+  // encoded with HTML character references.
   let insertAt = contentStart;
-  for (const match of html.matchAll(meta)) {
-    if (!/\bhttp-equiv\s*=\s*(?:["']\s*)?content-security-policy(?:["'\s>])/i.test(match[0])) continue;
+  for (const match of html.matchAll(metaPattern)) {
+    if (!/\shttp-equiv(?:\s|=|[/>])/i.test(match[0])) continue;
     if (firstScript !== -1 && match.index > firstScript) return html;
     insertAt = Math.max(insertAt, match.index + match[0].length);
   }
   const script = `<script src="${origin}${bridgePath}" data-parent-origin="${parentOrigin}"></script>`;
   return html.slice(0, insertAt) + script + html.slice(insertAt);
+}
+
+function mayUseKeyboard(html, request, upstreamHeaders, parentOrigin) {
+  return request.headers['sec-fetch-dest'] === 'iframe' &&
+    request.headers['sec-fetch-mode'] === 'navigate' &&
+    request.headers.referer === parentOrigin + '/' &&
+    !upstreamHeaders['content-security-policy'] &&
+    ![...html.matchAll(metaPattern)].some(([tag]) => /\shttp-equiv(?:\s|=|[/>])/i.test(tag));
+}
+
+function injectKeyboardBridge(html, origin, parentOrigin, ticket) {
+  const prefix = /^(?:\xef\xbb\xbf)?\s*(?:<!doctype\s+html\s*>)?/i.exec(html)[0];
+  // A nonstandard legacy doctype may contain a quoted identifier. Use the
+  // ordinary pointing bridge instead of inserting code into an uncertain tag.
+  if (/^<!doctype[\s>]/i.test(html.slice(prefix.length))) return null;
+  const markup = `<script src="${origin}${bridgePath}?ticket=${ticket}" data-parent-origin="${parentOrigin}"></script>`;
+  return prefix + markup + html.slice(prefix.length);
 }
 
 function relayHeaders(headers, origin, target) {
@@ -88,7 +107,13 @@ async function createProjectProxy({ projectUrl, parentOrigin }) {
   if (target.port === parent.port && target.protocol === parent.protocol) {
     throw new Error('Choose a project URL on a separate port from Magic Wand.');
   }
-  const bridgeSource = await fs.readFile(path.join(__dirname, 'public', 'project-bridge.js'));
+  const bridgeSource = await fs.readFile(path.join(__dirname, 'public', 'project-bridge.js'), 'utf8');
+  const bridgeKey = randomBytes(32).toString('base64url');
+  const keyboardSource = bridgeSource.replace(
+    '/* server-provided bridge key */ null',
+    JSON.stringify(bridgeKey)
+  );
+  const keyboardTickets = new Map();
   const transport = target.protocol === 'https:' ? https : http;
   const hostname = target.hostname.replace(/^\[|\]$/g, '');
   const sockets = new Set();
@@ -128,12 +153,26 @@ async function createProjectProxy({ projectUrl, parentOrigin }) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return bridgeError(response, 'Method not allowed.', 405);
       }
+      let source = bridgeSource;
+      if (url.searchParams.has('ticket')) {
+        const ticket = url.searchParams.get('ticket');
+        const expires = keyboardTickets.get(ticket);
+        if (!expires || expires < Date.now() || request.method !== 'GET' ||
+            request.headers['sec-fetch-dest'] !== 'script' ||
+            request.headers['sec-fetch-mode'] !== 'no-cors' ||
+            request.headers['sec-fetch-site'] !== 'same-origin') {
+          return bridgeError(response, 'Magic Wand keyboard bridge unavailable.', 403);
+        }
+        keyboardTickets.delete(ticket);
+        source = keyboardSource;
+      }
       response.writeHead(200, {
         'Content-Type': 'text/javascript; charset=utf-8',
         'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin',
         'Cache-Control': 'no-store',
       });
-      return response.end(request.method === 'HEAD' ? undefined : bridgeSource);
+      return response.end(request.method === 'HEAD' ? undefined : source);
     }
 
     const headers = relayHeaders(request.headers, origin, target);
@@ -157,7 +196,17 @@ async function createProjectProxy({ projectUrl, parentOrigin }) {
       // Latin-1 preserves source bytes so adding the ASCII bridge markup does not
       // alter characters in pages that use a legacy encoding.
       void previewHtml(incoming, outgoing['content-encoding']).then(body => {
-        const html = bridgeMarkup(body.toString('latin1'), origin, parentOrigin);
+        const source = body.toString('latin1');
+        let html;
+        if (mayUseKeyboard(source, request, outgoing, parentOrigin)) {
+          const ticket = randomBytes(24).toString('base64url');
+          html = injectKeyboardBridge(source, origin, parentOrigin, ticket);
+          if (html) {
+            if (keyboardTickets.size >= 16) keyboardTickets.delete(keyboardTickets.keys().next().value);
+            keyboardTickets.set(ticket, Date.now() + 30000);
+          }
+        }
+        html ??= bridgeMarkup(source, origin, parentOrigin);
         for (const key of ['content-length', 'content-encoding', 'etag', 'last-modified']) {
           delete outgoing[key];
         }
@@ -234,6 +283,7 @@ async function createProjectProxy({ projectUrl, parentOrigin }) {
   origin = 'http://' + host;
   return {
     origin,
+    bridgeKey,
     url: origin + target.pathname + target.search + target.hash,
     close() {
       for (const socket of sockets) socket.destroy();
