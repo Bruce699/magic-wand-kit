@@ -28,6 +28,11 @@ function selectEvidence(report, from, to, includePoints) {
     const candidates = [...segment.candidates, ...segment.references.flatMap(reference => reference.candidates)];
     for (const [id] of candidates) ids.add(id);
   }
+  const ink = rows(report.ink).filter(stroke => inWindow(stroke.start, stroke.end, from, to))
+    .map(({ points, ...stroke }) => {
+      stroke.candidates.forEach(id => ids.add(id));
+      return includePoints ? { ...stroke, points } : stroke;
+    });
   const visits = rows(report.visits?.rows).filter(([start, end]) => inWindow(start, end, from, to));
   for (const [, , targetId] of visits) if (targetId !== null) ids.add(targetId);
   let time = 0;
@@ -44,6 +49,7 @@ function selectEvidence(report, from, to, includePoints) {
     windowMs: [from, to],
     timing: report.speech?.timing,
     segments,
+    ...(ink.length && { ink }),
     targets: [...ids].sort((a, b) => a - b).map(id => ({ id, ...report.targets[id] })),
     visits: { columns: report.visits?.columns, rows: visits },
     words: {

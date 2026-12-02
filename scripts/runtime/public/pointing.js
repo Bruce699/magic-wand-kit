@@ -6,6 +6,18 @@ export function createPointingTrace() {
   return { samples: [], targets: [], targetIds: new Map(), frames: [], frameKey: '' };
 }
 
+export function rememberTarget(trace, target) {
+  if (!target) return null;
+  let id = trace.targetIds.get(target.key);
+  if (id === undefined) {
+    id = trace.targets.length;
+    trace.targetIds.set(target.key, id);
+    const { key, ...description } = target;
+    trace.targets.push(description);
+  }
+  return id;
+}
+
 export function recordPoint(trace, { t, point, target, local, state, gap = null }) {
   const previous = trace.samples.at(-1);
   if (previous && previous.gap === gap && gap) return;
@@ -19,21 +31,11 @@ export function recordPoint(trace, { t, point, target, local, state, gap = null 
     }
   }
 
-  let targetId = null;
-  if (target) {
-    targetId = trace.targetIds.get(target.key);
-    if (targetId === undefined) {
-      targetId = trace.targets.length;
-      trace.targetIds.set(target.key, targetId);
-      const { key, ...description } = target;
-      trace.targets.push(description);
-    }
-  }
   trace.samples.push({
     t,
     x: point ? Math.round(point.x * 10) / 10 : null,
     y: point ? Math.round(point.y * 10) / 10 : null,
-    targetId,
+    targetId: rememberTarget(trace, target),
     u: local?.[0] ?? null,
     v: local?.[1] ?? null,
     frame: frame < 0 ? null : frame,

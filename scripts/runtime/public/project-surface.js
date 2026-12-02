@@ -9,6 +9,7 @@ let scrollContainer;
 let preview;
 let recordingPort;
 let recordingActive = false;
+let activeInk;
 
 function string(value, max) {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -37,30 +38,84 @@ function updateFrame(state) {
   scrollContainer = path && scroll ? { path, scroll } : undefined;
 }
 
+function projectTarget(data) {
+  if (data?.kind !== 'element') return undefined;
+  const reportedPage = string(data.page, 280);
+  const page = reportedPage.startsWith('/') ? reportedPage : currentPage || '';
+  const path = string(data.path, 400);
+  const leafPath = string(data.leafPath, 400) || path;
+  if (!path) return undefined;
+  return {
+    key: `project|${page}|${path}|${leafPath}`,
+    kind: 'element',
+    title: string(data.title, 96),
+    path,
+    text: string(data.text, 200),
+    page,
+    leafPath,
+    leafLabel: string(data.leafLabel, 96),
+  };
+}
+
 function projectPoint(data, rect) {
   const point = framePoint(data, rect);
   if (!point) return null;
   const local = pair(data.local, 0, 1);
   if (local) point.local = local;
-  if (data.target?.kind === 'element') {
-    const reportedPage = string(data.target.page, 280);
-    if (reportedPage.startsWith('/')) currentPage = reportedPage;
-    const page = currentPage || '';
-    const path = string(data.target.path, 400);
-    const leafPath = string(data.target.leafPath, 400) || path;
-    if (!path) return point;
-    point.target = {
-      key: `project|${page}|${path}|${leafPath}`,
-      kind: 'element',
-      title: string(data.target.title, 96),
-      path,
-      text: string(data.target.text, 200),
-      page,
-      leafPath,
-      leafLabel: string(data.target.leafLabel, 96),
-    };
-  }
+  const target = projectTarget(data.target);
+  if (target) point.target = target;
   return point;
+}
+
+function emitInk(detail) {
+  dispatchEvent(new CustomEvent('magic-wand:ink', { detail }));
+}
+
+function cancelInk(reason) {
+  if (!activeInk) return;
+  emitInk({ ...activeInk, phase: 'cancel', reason, t: performance.now() });
+  activeInk = null;
+}
+
+function projectInk(data) {
+  const { phase, pointerId } = data;
+  if (!recordingActive || !Number.isInteger(pointerId)) return;
+  if (phase === 'start') {
+    cancelInk('pointer-replaced');
+  } else if (activeInk?.pointerId !== pointerId || !['move', 'end', 'cancel'].includes(phase)) return;
+
+  if (phase === 'cancel') {
+    cancelInk(string(data.reason, 40));
+    return;
+  }
+  const rect = frame.getBoundingClientRect();
+  const now = performance.now();
+  function inkPoint(sample) {
+    const point = framePoint(sample, rect);
+    const t = sample?.time - performance.timeOrigin;
+    return point && Number.isFinite(t) && t >= 0 && t <= now + 50 ? { ...point, t: Math.min(now, t) } : null;
+  }
+  const point = inkPoint(data);
+  if (!point) {
+    cancelInk('outside');
+    return;
+  }
+  const detail = { ...point, pointerId, phase };
+  activeInk = phase === 'end' ? null : { ...point, pointerId };
+  if (Array.isArray(data.samples)) detail.samples = data.samples.slice(-32).map(inkPoint).filter(Boolean);
+  if (phase === 'end') {
+    updateFrame(data.frame);
+    if (Array.isArray(data.candidates)) {
+      detail.candidates = data.candidates.slice(0, 100).flatMap(candidate => {
+        const target = projectTarget(candidate?.target);
+        const { bounds } = candidate ?? {};
+        if (!target || !Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite) ||
+            bounds[2] <= 0 || bounds[3] <= 0) return [];
+        return [{ target, bounds: [bounds[0] + rect.x, bounds[1] + rect.y, bounds[2], bounds[3]] }];
+      });
+    }
+  }
+  emitInk(detail);
 }
 
 export async function connectProjectSurface(callbacks) {
@@ -80,6 +135,7 @@ export async function connectProjectSurface(callbacks) {
     port = authenticated ? event.ports[0] : readOnly.port1;
     port.onmessage = ({ data }) => {
       if (data?.type === 'connected') {
+        cancelInk('preview-changed');
         currentPage = undefined;
         frameScroll = undefined;
         scrollContainer = undefined;
@@ -114,6 +170,8 @@ export async function connectProjectSurface(callbacks) {
         }
       } else if (data?.type === 'toggle-recording' && authenticated) {
         callbacks.toggleRecording();
+      } else if (data?.type === 'ink' && authenticated) {
+        projectInk(data);
       }
     };
     if (readOnly) frame.contentWindow.postMessage({ type: 'magic-wand-port' }, preview.origin, [readOnly.port2]);
@@ -125,7 +183,15 @@ export async function connectProjectSurface(callbacks) {
 
 export function setProjectRecording(active) {
   recordingActive = active;
+  if (!active) activeInk = null;
   recordingPort?.postMessage({ type: 'recording', active });
+}
+
+export function forwardProjectInk({ phase, pointerId, x, y, t, samples }) {
+  if (!recordingActive || !recordingPort) return;
+  const rect = frame.getBoundingClientRect();
+  const toFrame = point => ({ x: point.x - rect.x, y: point.y - rect.y, time: performance.timeOrigin + point.t });
+  recordingPort.postMessage({ type: 'preview-ink', phase, pointerId, ...toFrame({ x, y, t }), samples: samples.map(toFrame) });
 }
 
 export function isCanvasNavigating() {

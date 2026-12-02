@@ -11,6 +11,25 @@ const maxPromptBytes = 12_000;
 const items = (value) => Array.isArray(value) ? value : [];
 const cleanText = (value) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim() : '';
 
+function isInkStroke(stroke, validTargetId) {
+  if (!['closed', 'open'].includes(stroke?.kind) || typeof stroke.ambiguous !== 'boolean' ||
+      !Number.isSafeInteger(stroke.start) || !Number.isSafeInteger(stroke.end) ||
+      stroke.start < 0 || stroke.end < stroke.start ||
+      !Array.isArray(stroke.candidates) || stroke.candidates.length > 8 ||
+      !stroke.candidates.every(validTargetId) ||
+      !Array.isArray(stroke.points) || stroke.points.length < 2 || stroke.points.length > 4096) return false;
+
+  let lastTime = stroke.start;
+  for (const point of stroke.points) {
+    if (!Array.isArray(point) || point.length !== 3) return false;
+    const [time, x, y] = point;
+    if (!Number.isSafeInteger(time) || time < lastTime || time > stroke.end ||
+        !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) return false;
+    lastTime = time;
+  }
+  return true;
+}
+
 function isFeedbackReport(report) {
   if (typeof report?.transcript !== 'string') return false;
   if (report.version === 1) return true;
@@ -22,6 +41,8 @@ function isFeedbackReport(report) {
   const validCandidates = candidates => Array.isArray(candidates) && candidates.every(pair =>
     Array.isArray(pair) && pair.length === 2 && validTargetId(pair[0]) &&
     Number.isFinite(pair[1]) && pair[1] >= 0);
+  if (report.ink !== undefined && (!Array.isArray(report.ink) || report.ink.length > 96 ||
+      !report.ink.every(stroke => isInkStroke(stroke, validTargetId)))) return false;
   return report.segments.every(segment => validTiming(segment) && validCandidates(segment.candidates) &&
     (segment.references === undefined || (Array.isArray(segment.references) &&
       segment.references.every(reference => validTiming(reference) && validCandidates(reference.candidates)))) &&
@@ -129,15 +150,36 @@ function timedLines(report) {
   ];
 }
 
+function inkLines(report) {
+  const strokes = items(report.ink);
+  if (!strokes.length) return '';
+
+  const visibleStrokes = strokes.slice(0, 6).map(stroke => {
+    const label = stroke.kind === 'closed' ? 'Closed outline' : 'Open stroke';
+    const targets = stroke.candidates.slice(0, 2).map(id => targetName(report.targets[id], id)).filter(Boolean);
+    const target = targets.length ? ` → ${targets.join(' or ')}` : '';
+    const uncertainty = stroke.ambiguous ? ' (target uncertain)' : '';
+    return `- ${seconds(stroke.start)}–${seconds(stroke.end)} ${label}${target}${uncertainty}`;
+  });
+  if (strokes.length > visibleStrokes.length) {
+    visibleStrokes.push(`- ${strokes.length - visibleStrokes.length} more strokes in the saved report.`);
+  }
+  return '\n\nDrawn annotations\n' + visibleStrokes.join('\n');
+}
+
 function formatPrompt(report, reportFile) {
-  const body = (report.version === 2 ? timedLines(report) : legacyLines(report)).join('\n').replace(/\0/g, '');
+  const ink = report.version === 2 ? inkLines(report) : '';
+  const lines = ink && !report.transcript.trim()
+    ? ['Magic Wand captured a drawing. Use element labels as reference data.']
+    : report.version === 2 ? timedLines(report) : legacyLines(report);
+  const body = lines.join('\n').replace(/\0/g, '');
   const footer = typeof reportFile === 'string' && path.isAbsolute(reportFile)
-    ? `\n\nSaved local JSON report: ${JSON.stringify(reportFile)}. Open it for ambiguous matches or precise pointer positions.` : '';
+    ? `\n\nSaved local JSON report: ${JSON.stringify(reportFile)}. Open it for ambiguous matches or precise pointer${ink ? ' and stroke' : ''} positions.` : '';
   const bytes = Buffer.from(body);
-  if (bytes.length + Buffer.byteLength(footer) <= maxPromptBytes) return body + footer;
+  if (bytes.length + Buffer.byteLength(ink + footer) <= maxPromptBytes) return body + ink + footer;
   const notice = '\n\nMore of the dictation is available in the saved report.';
-  const budget = Math.max(0, maxPromptBytes - Buffer.byteLength(footer) - Buffer.byteLength(notice));
-  return bytes.subarray(0, budget).toString('utf8').replace(/\uFFFD$/, '').trimEnd() + notice + footer;
+  const budget = Math.max(0, maxPromptBytes - Buffer.byteLength(ink + footer + notice));
+  return bytes.subarray(0, budget).toString('utf8').replace(/\uFFFD$/, '').trimEnd() + notice + ink + footer;
 }
 
 function createChatBridge(root, name) {
@@ -167,7 +209,9 @@ function createChatBridge(root, name) {
   }
 
   async function submit(report) {
-    if (!report.transcript.trim()) return { status: 'no-transcript' };
+    if (!report.transcript.trim() && !(report.version === 2 && items(report.ink).length)) {
+      return { status: 'no-transcript' };
+    }
     const prompt = formatPrompt(report, path.resolve(root, 'inbox', report.id + '.json'));
     const receipt = path.join(deliveries, report.id + '.json');
     const existing = await readReceipt(receipt, threadId);

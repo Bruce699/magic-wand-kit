@@ -1,4 +1,4 @@
-const PEN = { head: 18, width: 3.6, fade: 450 };
+const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 5000, inkFade: 300 };
 const COLOR = {
   orange: '255, 128, 48',
   amber: '255, 180, 84',
@@ -15,6 +15,7 @@ const ctx = canvas.getContext('2d');
 const sprite = document.createElement('canvas');
 const spriteContext = sprite.getContext('2d');
 const trail = [];
+const ink = [];
 const padding = Math.ceil(Math.max(PEN.head / 2, PEN.width * layers[0][0] / 2)) + 2;
 
 let frame = 0;
@@ -22,6 +23,8 @@ let previousBounds = null;
 let head = null;
 let pointing = false;
 let spriteRatio;
+let activeInk = null;
+let inkTimer = 0;
 
 function requestDraw() {
   if (!frame) frame = requestAnimationFrame(draw);
@@ -47,7 +50,7 @@ function resize() {
     spriteContext.fillStyle = glow;
     spriteContext.fillRect(0, 0, sprite.width, sprite.height);
   }
-  if (head || trail.length) requestDraw();
+  if (head || trail.length || activeInk || ink.length) requestDraw();
 }
 
 function smooth(points) {
@@ -126,28 +129,77 @@ function boundsFor(points) {
   return [left, top, Math.ceil(maxX + padding) - left, Math.ceil(maxY + padding) - top];
 }
 
+function drawInk(stroke, opacity) {
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [scale, color, alpha] of layers) {
+    ctx.lineWidth = PEN.width * scale;
+    ctx.strokeStyle = `rgba(${color}, ${opacity * alpha})`;
+    ctx.stroke(stroke.path);
+  }
+}
+
 function draw() {
   frame = 0;
   const now = performance.now();
   if (previousBounds) ctx.clearRect(...previousBounds);
   while (trail.length && now - trail[0].t >= PEN.fade) trail.shift();
+  while (ink.length && now >= ink[0].fadeAt + PEN.inkFade) ink.shift();
 
   const activeHead = pointing && head;
-  const visible = activeHead ? [...trail, head] : trail;
+  const visible = activeHead ? [...trail, head] : [...trail];
+  for (const stroke of ink) {
+    visible.push(stroke.min, stroke.max);
+    drawInk(stroke, Math.min(1, (stroke.fadeAt + PEN.inkFade - now) / PEN.inkFade));
+  }
+  if (activeInk) {
+    visible.push(activeInk.min, activeInk.max);
+    drawInk(activeInk, 1);
+  }
   previousBounds = visible.length ? boundsFor(visible) : null;
   if (trail.length > 1) drawRibbon(now);
   if (activeHead) {
     const radius = PEN.head / 2;
     ctx.drawImage(sprite, head.x - radius, head.y - radius, PEN.head, PEN.head);
   }
-  if (trail.length) requestDraw();
+  clearTimeout(inkTimer);
+  if (trail.length || (ink.length && ink[0].fadeAt <= now)) requestDraw();
+  else if (ink.length) inkTimer = setTimeout(requestDraw, Math.ceil(ink[0].fadeAt - now));
 }
 
 export function laserPoint(x, y, timestamp = performance.now()) {
   if (!pointing) return;
   const last = trail.at(-1);
   head = { x, y, t: Math.max(last?.t ?? 0, timestamp) };
-  if (!last || Math.hypot(x - last.x, y - last.y) >= 1.5) trail.push(head);
+  if (!activeInk && (!last || Math.hypot(x - last.x, y - last.y) >= 1.5)) trail.push(head);
+  requestDraw();
+}
+
+export function laserInkPoint(x, y) {
+  if (!activeInk) {
+    const path = new Path2D();
+    path.moveTo(x, y);
+    activeInk = { path, min: { x, y }, max: { x, y } };
+    trail.length = 0;
+  } else {
+    activeInk.path.lineTo(x, y);
+    activeInk.min.x = Math.min(activeInk.min.x, x);
+    activeInk.min.y = Math.min(activeInk.min.y, y);
+    activeInk.max.x = Math.max(activeInk.max.x, x);
+    activeInk.max.y = Math.max(activeInk.max.y, y);
+  }
+  requestDraw();
+}
+
+export function finishLaserInk(keep) {
+  if (activeInk && keep) ink.push({ ...activeInk, fadeAt: performance.now() + PEN.inkHold });
+  activeInk = null;
+  requestDraw();
+}
+
+export function clearLaserInk() {
+  activeInk = null;
+  ink.length = 0;
+  clearTimeout(inkTimer);
   requestDraw();
 }
 
@@ -162,17 +214,14 @@ export function showLaser(point) {
 export function clearLaser() {
   trail.length = 0;
   head = null;
-  if (previousBounds) {
-    ctx.clearRect(...previousBounds);
-    previousBounds = null;
-  }
+  requestDraw();
 }
 
 export function hideLaser() {
   pointing = false;
   head = null;
   document.body.classList.remove('is-pointing');
-  requestDraw();
+  clearLaserInk();
 }
 
 addEventListener('resize', resize);

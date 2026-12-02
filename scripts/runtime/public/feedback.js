@@ -1,11 +1,13 @@
-import { canvasState, isCanvasNavigating, connectProjectSurface, setProjectRecording } from './surface.js';
-import { showLaser, hideLaser, clearLaser, laserPoint } from './laser.js';
+import { canvasState, isCanvasNavigating, connectProjectSurface, setProjectRecording, forwardProjectInk } from './surface.js';
+import { showLaser, hideLaser, clearLaser, laserPoint, laserInkPoint, finishLaserInk, clearLaserInk } from './laser.js';
 import { prepareDictation, requestJSON } from './dictation.js';
-import { buildPointingReport, createPointingTrace, recordPoint } from './pointing.js';
+import { buildPointingReport, createPointingTrace, recordPoint, rememberTarget } from './pointing.js';
+import { interpretInk } from './ink-geometry.js';
 
 const caption = document.querySelector('#caption');
 const captionText = document.querySelector('#caption-text');
 const viewport = document.querySelector('#viewport');
+const projectFrame = document.querySelector('#project-preview');
 const sampleInterval = 50;
 const motionSampleInterval = 20;
 const speechDeadline = 3000;
@@ -44,9 +46,9 @@ function withinBounds(point, bounds) {
   return [relative(point.x - bounds.x, bounds.width), relative(point.y - bounds.y, bounds.height)];
 }
 
-function describe(point, state) {
+function describe(point, state, hit = null) {
   if (point.target) return { target: point.target, local: point.local };
-  const hit = document.elementFromPoint(point.x, point.y);
+  hit ||= document.elementFromPoint(point.x, point.y);
   const widget = hit?.closest('[data-widget]');
   if (widget) {
     const part = hit.closest('[data-part]') || widget;
@@ -76,6 +78,66 @@ function describe(point, state) {
   }
   const ui = hit?.closest('[data-interface]')?.dataset.interface;
   return ui ? { target: { key: `interface|${ui}`, kind: 'interface', title: ui } } : {};
+}
+
+function canvasInkCandidates(points) {
+  const xs = points.map(point => point[1]);
+  const ys = points.map(point => point[2]);
+  const left = Math.min(...xs) - 16, right = Math.max(...xs) + 16;
+  const top = Math.min(...ys) - 16, bottom = Math.max(...ys) + 16;
+  const state = canvasState();
+  return [...viewport.querySelectorAll('[data-widget], [data-part], [data-widget-icon]')].flatMap(element => {
+    const bounds = element.getBoundingClientRect();
+    if (!bounds.width || !bounds.height || bounds.right < left || bounds.left > right ||
+        bounds.bottom < top || bounds.top > bottom) return [];
+    const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    const { target } = describe(point, state, element);
+    return [{ target, bounds: [bounds.x, bounds.y, bounds.width, bounds.height] }];
+  });
+}
+
+function appendInk(entry, stroke, { t, x, y }) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(t)) return;
+  const previous = stroke.points.at(-1);
+  if (previous && Math.hypot(x - previous[1], y - previous[2]) < 1.2) return;
+  if (stroke.points.length >= 1024) stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
+  const time = Math.max(previous?.[0] ?? 0, Math.round(t - entry.start));
+  stroke.points.push([time, Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  laserInkPoint(x, y);
+}
+
+function finishInk(entry, phase, detail = {}) {
+  const stroke = entry.activeInk;
+  if (!stroke) return;
+  entry.activeInk = null;
+  const [start, x, y] = stroke.points[0];
+  const keep = phase === 'end' && stroke.points.some(point => Math.hypot(point[1] - x, point[2] - y) >= 4);
+  finishLaserInk(keep);
+  if (!keep) return;
+  const boxes = detail.candidates ?? (connectProjectSurface ? [] : canvasInkCandidates(stroke.points));
+  const candidates = boxes.filter(box => box.target).map(({ target, bounds }) => ({
+    targetId: rememberTarget(entry.pointing, target), bounds,
+  }));
+  const end = Math.max(stroke.points.at(-1)[0], Math.round((detail.t ?? performance.now()) - entry.start));
+  const [result] = interpretInk([{ start, end, points: stroke.points, candidates }]);
+  entry.ink.push({ start, end, points: stroke.points, ...result });
+}
+
+function receiveInk(detail) {
+  const entry = session;
+  if (!entry || entry.stopping) return;
+  if (detail.phase === 'start') {
+    if (entry.activeInk || entry.ink.length >= 96 || !Number.isFinite(detail.t) ||
+        !Number.isFinite(detail.x) || !Number.isFinite(detail.y)) return;
+    entry.activeInk = { pointerId: detail.pointerId, points: [] };
+  }
+  const stroke = entry.activeInk;
+  if (!stroke || stroke.pointerId !== detail.pointerId) return;
+  if (detail.phase !== 'cancel') {
+    for (const point of detail.samples ?? []) appendInk(entry, stroke, point);
+    appendInk(entry, stroke, detail);
+  }
+  if (detail.phase === 'end' || detail.phase === 'cancel') finishInk(entry, detail.phase, detail);
 }
 
 function sample(entry, pause = false) {
@@ -183,6 +245,7 @@ function start() {
     startWall: Date.now(),
     startPage: canvasState(),
     pointing: createPointingTrace(),
+    ink: [],
     segments: new Map(),
     speechError: null,
   };
@@ -223,6 +286,7 @@ async function finishVoice(entry) {
 async function stop() {
   const entry = session;
   if (!entry || entry.stopping) return;
+  finishInk(entry, 'end');
   entry.stopping = true;
   entry.duration = elapsed(entry);
   entry.endPage = canvasState();
@@ -232,6 +296,7 @@ async function stop() {
   announce('Finishing', transcriptFor(entry));
   await finishVoice(entry);
   const report = buildPointingReport(entry, phrases(entry));
+  if (entry.ink.length) report.ink = entry.ink;
   try {
     const { status } = await requestJSON('/feedback', { body: report, timeout: 30000 });
     if (status === 'queued' || status === 'sent') {
@@ -261,18 +326,55 @@ function toggleRecording() {
 
 function canvasNavigated() {
   if (session && !session.stopping) {
+    finishInk(session, 'cancel');
+    clearLaserInk();
     sample(session, true);
     clearLaser();
   }
 }
 
 viewport.addEventListener('canvasnavigate', canvasNavigated);
+addEventListener('magic-wand:ink', event => receiveInk(event.detail));
+function pointerInk(phase, event, samples = []) {
+  const input = {
+    phase, pointerId: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp,
+    samples: samples.slice(-32).map(point => ({ x: point.clientX, y: point.clientY, t: point.timeStamp })),
+  };
+  if (projectFrame) {
+    forwardProjectInk(input);
+    if (phase === 'end' || phase === 'cancel') session.previewPointer = null;
+  } else receiveInk(input);
+}
+
+viewport.addEventListener('pointerdown', event => {
+  if (!session || session.stopping || !event.isTrusted || !event.isPrimary || event.pointerType === 'touch' || event.button !== 0) return;
+  if (projectFrame) {
+    // The in-app browser can deliver drag events on the iframe element in the parent.
+    if (event.target !== projectFrame) return;
+    session.previewPointer = event.pointerId;
+  }
+  pointerInk('start', event);
+});
+const inkPointerId = entry => projectFrame ? entry?.previewPointer : entry?.activeInk?.pointerId;
+function finishPointerInk(phase, event) {
+  if (event.isTrusted && inkPointerId(session) === event.pointerId) pointerInk(phase, event);
+}
+addEventListener('pointerup', event => { if (event.button === 0) finishPointerInk('end', event); });
+addEventListener('pointercancel', event => finishPointerInk('cancel', event));
 addEventListener('pointermove', (event) => {
+  if (event.isTrusted && inkPointerId(session) === event.pointerId) {
+    pointerInk(event.buttons & 1 ? 'move' : 'end', event, event.getCoalescedEvents?.() ?? []);
+  }
   updatePointer({ x: event.clientX, y: event.clientY });
   const events = event.getCoalescedEvents?.();
   for (const point of events?.length ? events : [event]) laserPoint(point.clientX, point.clientY, point.timeStamp);
 });
-document.documentElement.addEventListener('pointerleave', () => { updatePointer(null); clearLaser(); });
+document.documentElement.addEventListener('pointerleave', event => {
+  finishPointerInk('cancel', event);
+  updatePointer(null);
+  clearLaser();
+});
+addEventListener('blur', () => { if (session) finishInk(session, 'cancel'); });
 addEventListener('keydown', (event) => {
   if (!event.isTrusted || event.code !== 'KeyR' || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
