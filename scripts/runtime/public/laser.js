@@ -1,4 +1,4 @@
-const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 2000, inkFade: 1000, inkRounding: 3.5 };
+const PEN = { head: 18, width: 3.6, trailFade: 140, maxTrail: 64, inkHold: 1500, inkFade: 800, inkRounding: 3.5 };
 const COLOR = {
   orange: '255, 128, 48',
   amber: '255, 180, 84',
@@ -64,11 +64,37 @@ function smooth(points) {
         x: a.x + (b.x - a.x) * mix,
         y: a.y + (b.y - a.y) * mix,
         t: a.t + (b.t - a.t) * mix,
+        distance: a.distance + (b.distance - a.distance) * mix,
       });
     }
   }
   result.push(points.at(-1));
   return result;
+}
+
+function clipTrail(now) {
+  const last = trail.at(-1);
+  if (!last) return;
+  const oldest = now - PEN.trailFade;
+  if (last.t <= oldest) {
+    trail.length = 0;
+    return;
+  }
+  const distanceCutoff = last.distance - PEN.maxTrail;
+  while (trail.length > 1 && (trail[1].t <= oldest || trail[1].distance <= distanceCutoff)) trail.shift();
+
+  const [first, next] = trail;
+  if (!next || (first.t >= oldest && first.distance >= distanceCutoff)) return;
+  // Cut inside the oldest segment so fast sweeps never jump by a whole sample.
+  const timeCut = first.t < oldest ? (oldest - first.t) / (next.t - first.t) : 0;
+  const lengthCut = first.distance < distanceCutoff ? (distanceCutoff - first.distance) / (next.distance - first.distance) : 0;
+  const mix = Math.max(timeCut, lengthCut);
+  trail[0] = {
+    x: first.x + (next.x - first.x) * mix,
+    y: first.y + (next.y - first.y) * mix,
+    t: first.t + (next.t - first.t) * mix,
+    distance: first.distance + (next.distance - first.distance) * mix,
+  };
 }
 
 function drawRibbon(now) {
@@ -78,7 +104,8 @@ function drawRibbon(now) {
   // If the stroke loops back to its start, use the newest segment as the axis.
   const start = Math.hypot(last.x - first.x, last.y - first.y) >= 1
     ? first : points.at(-2);
-  const brightness = Math.max(0, 1 - (now - last.t) / PEN.fade);
+  const brightness = Math.max(0, 1 - (now - last.t) / PEN.trailFade);
+  const length = (last.distance - first.distance) || 1;
   const edges = points.map((point, index) => {
     const before = points[index - 1] ?? point;
     const after = points[index + 1] ?? point;
@@ -89,8 +116,9 @@ function drawRibbon(now) {
       dy = after.y - point.y;
     }
     const distance = Math.hypot(dx, dy) || 1;
-    const life = Math.max(0, 1 - (now - point.t) / PEN.fade);
-    const radius = PEN.width * .5 * Math.sqrt(life);
+    const life = Math.max(0, 1 - (now - point.t) / PEN.trailFade);
+    const taper = (point.distance - first.distance) / length;
+    const radius = PEN.width * .5 * Math.sqrt(life * taper);
     return { x: point.x, y: point.y, nx: -dy / distance * radius, ny: dx / distance * radius };
   });
 
@@ -143,7 +171,7 @@ function draw() {
   frame = 0;
   const now = performance.now();
   if (previousBounds) ctx.clearRect(...previousBounds);
-  while (trail.length && now - trail[0].t >= PEN.fade) trail.shift();
+  clipTrail(now);
   const inkOpacity = activeInk ? 1 : Math.min(1, (inkFadeAt + PEN.inkFade - now) / PEN.inkFade);
   if (inkOpacity <= 0) finishedInk = null;
 
@@ -171,9 +199,18 @@ function draw() {
 
 export function laserPoint(x, y, timestamp = performance.now()) {
   if (!pointing) return;
-  const last = trail.at(-1);
-  head = { x, y, t: Math.max(last?.t ?? 0, timestamp) };
-  if (!activeInk && (!last || Math.hypot(x - last.x, y - last.y) >= 1.5)) trail.push(head);
+  let last = trail.at(-1);
+  // Start fresh after a pause, even if the browser has not painted an idle frame.
+  if (last && timestamp - last.t >= PEN.trailFade) {
+    trail.length = 0;
+    last = null;
+  }
+  const step = last ? Math.hypot(x - last.x, y - last.y) : 0;
+  head = { x, y, t: Math.max(last?.t ?? 0, timestamp), distance: (last?.distance ?? 0) + step };
+  if (!activeInk && (!last || step >= 1.5)) {
+    trail.push(head);
+    clipTrail(head.t);
+  }
   requestDraw();
 }
 
