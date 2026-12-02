@@ -1,0 +1,75 @@
+.caption {
+  --caption-dot-tint: var(--caption-dot-color, #b3001f);
+  --caption-surface: #17171b;
+  --caption-rim-top: #45454d;
+  --caption-rim-bottom: #2a2a30;
+  --caption-final-text: #faf9fc;
+  position: fixed;
+  z-index: 20001;
+  top: var(--caption-top, 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  max-width: min(var(--caption-width, 660px), calc(100vw - 24px));
+  box-sizing: border-box;
+  pointer-events: none;
+  padding: var(--caption-padding-y, 8px) var(--caption-padding-x, 14px);
+  border: 1px solid transparent;
+  border-radius: var(--caption-radius, 999px);
+  background: color-mix(in srgb, var(--caption-surface) var(--caption-opacity, 90%), transparent);
+  -webkit-backdrop-filter: blur(var(--caption-blur, 16px));
+  backdrop-filter: blur(var(--caption-blur, 16px));
+  box-shadow: 0 8px 24px rgb(0 0 0 / .26);
+}
+.caption::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--caption-rim-top), var(--caption-rim-bottom));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+[data-caption-theme="light"] .caption {
+  --caption-surface: #f6f5f8;
+  --caption-rim-top: #d3d0da;
+  --caption-rim-bottom: #bdb9c6;
+  --caption-final-text: #17151a;
+}
+.caption[hidden] { display: none; }
+.caption-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--caption-dot-tint);
+}
+.caption[data-recording] .caption-dot {
+  animation: caption-pulse var(--caption-pulse-duration, 1.5s) ease-in-out infinite;
+}
+#caption-text {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--caption-final-text);
+  font-size: var(--caption-font, 13px);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.caption-word-enter {
+  animation: caption-word-in var(--caption-enter-duration, 80ms) ease-out both;
+}
+@keyframes caption-word-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes caption-pulse {
+  0%, 100% { opacity: .55; filter: brightness(.8); }
+  50% { opacity: 1; filter: brightness(1.55); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caption[data-recording] .caption-dot, .caption-word-enter { animation: none; }
+}

@@ -1,36 +1,33 @@
-// All paths share a 24-unit drawing area. Keeping the outlines here gives each
-// widget a predictable size and stroke across browsers and at every zoom level.
+// Filled silhouettes and cutouts use the same 24-unit grid.
 const paths = {
-  weather: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
-  map: 'M19 9c0 5-7 11-7 11S5 14 5 9a7 7 0 1 1 14 0ZM14.5 9a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
-  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Zm-2 5h18M8 3v4m8-4v4m-9 7h2m3 0h2m3 0h1m-11 3h2m3 0h2',
-  music: 'M9 17V6l11-3v12m-11-5 11-3M9 17c0 1.4-1.5 2.5-3 2.5S3 19 3 18s1.5-2.5 3-2.5S9 16 9 17Zm11-2c0 1.4-1.5 2.5-3 2.5S14 17 14 16s1.5-2.5 3-2.5 3 .5 3 1.5Z',
-  focus: 'M19.5 13.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM9.5 3h5M12 6V3m5.2 5.2L19 6.5M12 10v4l2.5 1.5',
-  activity: 'M3 12h4l2.5-6 4.5 12 2.5-6H21',
-  notes: 'M7 3h10q2 0 2 2v14q0 2-2 2H7q-2 0-2-2V5q0-2 2-2Zm2 5h6M9 12h6m-6 4h4',
-  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
-  photos: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 12 5-4 4 4 4-5 5 5M15 8h.1',
-  transit: 'M8 3h8q3 0 3 3v8q0 3-3 3H8q-3 0-3-3V6q0-3 3-3Zm-3 8h14M8 17l-2 4m10-4 2 4M9 14h.1m5.9 0h.1',
-  tasks: 'M5 4h14q1 0 1 1v14q0 1-1 1H5q-1 0-1-1V5q0-1 1-1Zm3 8 2.5 2.5L16 9',
+  weather: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 2h2v3h-2zm0 17h2v3h-2zM2 11h3v2H2zm17 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zm12.1-12.1 2.1-2.1 1.4 1.4-2.1 2.1z',
+  map: 'M20 9c0 5-8 13-8 13S4 14 4 9a8 8 0 1 1 16 0Zm-5 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',
+  calendar: 'M5 4h2V2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v2h14V8Zm2 4v2h2v-2zm4 0v2h2v-2zm4 0v2h2v-2zm-8 4v2h2v-2zm4 0v2h2v-2z',
+  music: 'M9 5l12-3v14c0 2-2.1 3.5-4.3 3.5-2 0-3.4-1-3.4-2.5 0-1.8 2.2-3.3 4.6-3.3.4 0 .8.1 1.1.2V8L11 10v8c0 2-2.1 3.5-4.4 3.5-2 0-3.5-1-3.5-2.5 0-1.8 2.2-3.3 4.5-3.3.5 0 1 .1 1.4.2Z',
+  focus: 'M10 2h4v2h-1v2a8 8 0 1 1-2 0V4h-1zm1 7v5.4l3.6 2.2 1-1.7-2.6-1.6V9Z',
+  activity: 'M2 11h4l3.2-6 4.8 10 2-4h6v2h-4.8l-3.2 6.3L9.2 9.5 7.3 13H2Z',
+  notes: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 4v2h8V7zm0 4v2h8v-2zm0 4v2h5v-2Z',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM11 6v6.5l4.5 2.7 1-1.7L13 11.4V6Z',
+  photos: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm12 4a1.5 1.5 0 1 0-3 0 1.5 1.5 0 1 0 3 0Zm-12 9h14l-4-5-3.3 3.2L9 12Z',
+  transit: 'M7 3h10a3 3 0 0 1 3 3v9c0 1.5-.9 2.5-2 3l2 3h-2.5l-2-3h-7l-2 3H4l2-3c-1.2-.5-2-1.5-2-3V6a3 3 0 0 1 3-3Zm0 3v5h10V6Zm3 8a1.2 1.2 0 1 0-2.4 0 1.2 1.2 0 1 0 2.4 0Zm6.4 0a1.2 1.2 0 1 0-2.4 0 1.2 1.2 0 1 0 2.4 0Z',
+  tasks: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 8-1.4 1.4 3.6 3.6 7.2-7.2L16 7.4l-5.8 5.8Z',
   sleep: 'M20 14.3A8.6 8.6 0 1 1 9.7 4 8.6 8.6 0 0 0 20 14.3Z',
-  water: 'M12 3c2.7 3.8 6.2 7.5 6.2 11.1a6.2 6.2 0 0 1-12.4 0C5.8 10.5 9.3 6.8 12 3Zm-3 11.7c.3 1.3 1.2 2.3 2.4 2.6',
-  reading: 'M12 6C9 3.5 6 3.5 3 5v14c3-1.5 6-1.5 9 1 3-2.5 6-2.5 9-1V5c-3-1.5-6-1.5-9 1Zm0 0v14',
-  grocery: 'M3 9h18l-2 10H5L3 9Zm4 0 3-5m7 5-3-5m-5 8v4m6-4v4',
-  air: 'M3 8h11a2.5 2.5 0 1 0-2.5-2.5M3 12h15a2.5 2.5 0 1 0-2.5-2.5M3 16h9a2.5 2.5 0 1 1-2.5 2.5',
-  sunset: 'M3 17h18M6 17a6 6 0 0 1 12 0m-6-10V4m-5 6L5 8m12 2 2-2M4 21h16',
-  spending: 'M19 8V5H6a3 3 0 0 0 0 6h12m-15-3v9a3 3 0 0 0 3 3h13v-4m0-8h-4a4 4 0 0 0 0 8h4q2 0 2-2v-4q0-2-2-2Zm-4 4h.1',
-  plants: 'M7 14h10l-1 6H8l-1-6Zm5 0V9m0 2C6 11 4 8 4 4c5 0 8 2 8 6m0-1c0-4 3-6 8-6 0 4-3 7-8 7',
-  cook: 'M3 17a9 9 0 0 1 18 0H3Zm-1 3h20M12 8V6m-2 0h4',
+  water: 'M12 2c2.5 4.5 7 8.7 7 12.5a7 7 0 0 1-14 0C5 10.7 9.5 6.5 12 2Zm-4.5 12.5a4.5 4.5 0 0 0 4.5 4.5v-1.6a2.9 2.9 0 0 1-2.9-2.9Z',
+  reading: 'M2.5 5C5.2 3.6 8.1 3.7 11 5.2v15c-2.9-1.5-5.8-1.6-8.5-.2Zm19 0c-2.7-1.4-5.6-1.3-8.5.2v15c2.9-1.5 5.8-1.6 8.5-.2Z',
+  grocery: 'M2 9h4l3.4-5.1 1.7 1.1L8.4 9h7.2l-2.7-4 1.7-1.1L18 9h4l-2.4 11H4.4Zm6 3v5h2v-5zm6 0v5h2v-5z',
+  air: 'M2 7h12a1.5 1.5 0 1 0-1.5-1.5h-2A3.5 3.5 0 1 1 14 9H2Zm0 4h16a1.5 1.5 0 1 0-1.5-1.5h-2A3.5 3.5 0 1 1 18 13H2Zm0 4h10a3.5 3.5 0 1 1-3.5 3.5h2A1.5 1.5 0 1 0 12 17H2Z',
+  sunset: 'M11 3h2v4h-2zm-7 5 1.4-1.4 2.7 2.7-1.4 1.4zm12 1.3 2.6-2.7L20 8l-2.6 2.7ZM6 16a6 6 0 1 1 12 0Zm-4 1h20v2H2zm3 4h14v1H5z',
+  spending: 'M5 4h13a2 2 0 0 1 2 2v2H5Zm-1 6h16v2h-4a2 2 0 0 0 0 4h4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Zm12 3h5v2h-5Z',
+  plants: 'M11 14v-3C6 11 3 8 3 4c4.5 0 7.2 1.5 8.5 4C12.8 4.4 15.5 3 21 3c0 5.3-2.9 8-8 8v3h5l-1.5 7h-9L6 14Z',
+  cook: 'M3 16a9 9 0 0 1 8-8.9V5h2v2.1A9 9 0 0 1 21 16ZM2 18h20v2H2Z',
 };
 
 export function drawWidgetIcons(root) {
   for (const icon of root.querySelectorAll('[data-widget-icon]')) {
     const ctx = icon.getContext('2d');
-    ctx.scale(4, 4);
-    ctx.strokeStyle = getComputedStyle(icon).color;
-    ctx.lineWidth = 1.9;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke(new Path2D(paths[icon.dataset.widgetIcon]));
+    ctx.setTransform(4, 0, 0, 4, 0, 0);
+    ctx.clearRect(0, 0, 24, 24);
+    ctx.fillStyle = getComputedStyle(icon).color;
+    ctx.fill(new Path2D(paths[icon.dataset.widgetIcon]), 'evenodd');
   }
 }

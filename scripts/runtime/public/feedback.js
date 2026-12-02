@@ -3,9 +3,8 @@ import { showLaser, hideLaser, clearLaser, laserPoint, laserInkPoint, finishLase
 import { prepareDictation, requestJSON } from './dictation.js';
 import { buildPointingReport, createPointingTrace, recordPoint, rememberTarget } from './pointing.js';
 import { interpretInk } from './ink-geometry.js';
+import { showTranscript as announce, hideTranscript, setTranscriptRecording } from './transcript-pill.js';
 
-const caption = document.querySelector('#caption');
-const captionText = document.querySelector('#caption-text');
 const viewport = document.querySelector('#viewport');
 const projectFrame = document.querySelector('#project-preview');
 const sampleInterval = 50;
@@ -13,22 +12,9 @@ const motionSampleInterval = 20;
 const speechDeadline = 3000;
 let pointer = null;
 let session = null;
-let captionTimer = 0;
 
 const elapsed = (entry) => Math.round(performance.now() - entry.start);
 const normalize = (value) => value.trim().replace(/\s+/g, ' ');
-
-function announce(label, detail = '', duration = 0) {
-  clearTimeout(captionTimer);
-  caption.hidden = false;
-  const line = detail || label;
-  if (captionText.textContent !== line) {
-    captionText.textContent = line;
-    captionText.title = line;
-    captionText.scrollLeft = captionText.scrollWidth;
-  }
-  if (duration) captionTimer = setTimeout(() => { caption.hidden = true; }, duration);
-}
 
 function pathFrom(element, root) {
   const parts = [];
@@ -251,6 +237,7 @@ function start() {
   };
   showLaser(pointer);
   setProjectRecording?.(true);
+  setTranscriptRecording(true);
   announce('Starting microphone…');
   sample(entry);
   entry.sampler = setInterval(() => sample(entry), sampleInterval);
@@ -293,6 +280,7 @@ async function stop() {
   clearInterval(entry.sampler);
   setProjectRecording?.(false);
   hideLaser();
+  setTranscriptRecording(false);
   announce('Finishing', transcriptFor(entry));
   await finishVoice(entry);
   const report = buildPointingReport(entry, phrases(entry));
@@ -300,7 +288,7 @@ async function stop() {
   try {
     const { status } = await requestJSON('/feedback', { body: report, timeout: 30000 });
     if (status === 'queued' || status === 'sent') {
-      caption.hidden = true;
+      hideTranscript();
     } else if (status === 'no-transcript') {
       announce(report.speech.detail || speechMessage(report.speech.error), '', 4500);
     } else {

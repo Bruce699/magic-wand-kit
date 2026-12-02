@@ -95,3 +95,22 @@ test('a multi-second word cannot name a precise target across a pause', async ()
   assert.deepEqual(segment.references, [{ text: 'this…', start: 400, end: 5350, candidates: [], ambiguous: true }]);
   assert.equal(segment.ambiguous, true);
 });
+
+test('phrase pointing groups the children of a named part and keeps the sampled leaves', async () => {
+  const { createPointingTrace, recordPoint, buildPointingReport } = await runtime;
+  const trace = createPointingTrace();
+  const badge = { kind: 'widget', widget: 'map', title: 'Map', part: 'location', path: '.map-tag' };
+  const title = { ...badge, key: 'widget|map|.map-tag|strong', leafPath: 'strong', leafLabel: 'strong' };
+  const subtitle = { ...badge, key: 'widget|map|.map-tag|small', leafPath: 'small', leafLabel: 'small' };
+  recordTarget(recordPoint, trace, title, 0, 350, [.3, .4]);
+  recordTarget(recordPoint, trace, subtitle, 350, 700, [.6, .4]);
+  recordTarget(recordPoint, trace, calendarTitle, 700, 1150, [.5, .5]);
+
+  const report = reportOf(buildPointingReport, trace, [
+    word('Keep', 30, 120), word('it', 120, 200), word('left', 200, 550), word('aligned.', 550, 1000),
+  ], 1150);
+  const [id, dwell] = report.segments[0].candidates[0];
+  assert.equal(report.targets[id].leafPath, '.map-tag');
+  assert.equal(dwell, 700);
+  assert.deepEqual([...new Set(report.pointer.rows.map(row => row[3]))], [0, 1, 2]);
+});

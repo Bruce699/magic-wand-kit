@@ -1,4 +1,7 @@
-const PEN = { head: 18, width: 3.6, trailFade: 140, maxTrail: 64, inkHold: 1500, inkFade: 800, inkRounding: 3.5 };
+import { laserDefaults } from './laser-settings.js';
+export { laserDefaults } from './laser-settings.js';
+
+const PEN = { ...laserDefaults };
 const COLOR = {
   orange: '255, 128, 48',
   amber: '255, 180, 84',
@@ -9,13 +12,14 @@ const layers = [
   [1.55, COLOR.amber, .78],
   [.55, COLOR.white, .96],
 ];
+const defaultColors = layers.map(([, color]) => `rgb(${color})`);
+let laserColors = paletteFor(PEN.cursorColor);
 
 const canvas = document.querySelector('#laser');
 const ctx = canvas.getContext('2d');
 const sprite = document.createElement('canvas');
 const spriteContext = sprite.getContext('2d');
 const trail = [];
-const padding = Math.ceil(Math.max(PEN.head / 2, PEN.width * layers[0][0] / 2)) + 2;
 
 let frame = 0;
 let previousBounds = null;
@@ -24,11 +28,21 @@ let pointing = false;
 let spriteRatio;
 let activeInk = null;
 let finishedInk = null;
-let inkFadeAt = 0;
+let inkReleasedAt = 0;
 let inkTimer = 0;
 
 function requestDraw() {
   if (!frame) frame = requestAnimationFrame(draw);
+}
+
+function withOpacity(color, opacity) {
+  if (defaultColors.includes(color)) return `rgba(${color.slice(4, -1)}, ${opacity})`;
+  return `color-mix(in srgb, ${color} ${opacity * 100}%, transparent)`;
+}
+
+function paletteFor(color) {
+  return color.toLowerCase() !== '#ffb454' && CSS.supports('color', color)
+    ? [color, color, `color-mix(in srgb, ${color} 55%, white)`] : defaultColors;
 }
 
 function resize() {
@@ -38,20 +52,31 @@ function resize() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   previousBounds = null;
 
-  if (ratio !== spriteRatio) {
-    spriteRatio = ratio;
-    sprite.width = sprite.height = Math.ceil(PEN.head * ratio);
-    const radius = sprite.width / 2;
-    const glow = spriteContext.createRadialGradient(radius, radius, 0, radius, radius, radius);
-    glow.addColorStop(0, 'white');
-    glow.addColorStop(.2, `rgb(${COLOR.white})`);
-    glow.addColorStop(.42, `rgba(${COLOR.amber}, .96)`);
-    glow.addColorStop(.68, `rgba(${COLOR.orange}, .5)`);
-    glow.addColorStop(1, `rgba(${COLOR.orange}, 0)`);
-    spriteContext.fillStyle = glow;
-    spriteContext.fillRect(0, 0, sprite.width, sprite.height);
-  }
+  if (ratio !== spriteRatio) updateSprite(ratio);
   if (head || trail.length || activeInk || finishedInk) requestDraw();
+}
+
+function updateSprite(ratio) {
+  spriteRatio = ratio;
+  sprite.width = sprite.height = Math.ceil(PEN.head * ratio);
+  const radius = sprite.width / 2;
+  const glow = spriteContext.createRadialGradient(radius, radius, 0, radius, radius, radius);
+  glow.addColorStop(0, 'white');
+  const [outer, tint, core] = laserColors;
+  glow.addColorStop(.2, core);
+  glow.addColorStop(.42, withOpacity(tint, .96 * PEN.glow));
+  glow.addColorStop(.68, withOpacity(outer, .5 * PEN.glow));
+  glow.addColorStop(1, withOpacity(outer, 0));
+  spriteContext.fillStyle = glow;
+  spriteContext.fillRect(0, 0, sprite.width, sprite.height);
+}
+
+export function configureLaser(settings) {
+  const { head, glow, cursorColor } = PEN;
+  Object.assign(PEN, settings);
+  if (cursorColor !== PEN.cursorColor) laserColors = paletteFor(PEN.cursorColor);
+  if (head !== PEN.head || glow !== PEN.glow || cursorColor !== PEN.cursorColor) updateSprite(spriteRatio);
+  requestDraw();
 }
 
 function smooth(points) {
@@ -122,12 +147,13 @@ function drawRibbon(now) {
     return { x: point.x, y: point.y, nx: -dy / distance * radius, ny: dx / distance * radius };
   });
 
-  for (const [scale, color, opacity] of layers) {
+  for (const [index, [scale, , opacity]] of layers.entries()) {
     const gradient = ctx.createLinearGradient(start.x, start.y, last.x, last.y);
-    const alpha = opacity * brightness;
-    gradient.addColorStop(0, `rgba(${color}, 0)`);
-    gradient.addColorStop(.6, `rgba(${color}, ${alpha * .5})`);
-    gradient.addColorStop(1, `rgba(${color}, ${alpha})`);
+    const color = laserColors[index];
+    const alpha = opacity * brightness * (index === 2 ? 1 : PEN.glow);
+    gradient.addColorStop(0, withOpacity(color, 0));
+    gradient.addColorStop(.6, withOpacity(color, alpha * .5));
+    gradient.addColorStop(1, withOpacity(color, alpha));
 
     ctx.fillStyle = gradient;
     ctx.beginPath();
@@ -143,6 +169,7 @@ function drawRibbon(now) {
 }
 
 function boundsFor(points) {
+  const padding = Math.ceil(Math.max(PEN.head, PEN.width * layers[0][0], PEN.inkWidth * layers[0][0]) / 2) + 2;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -160,9 +187,9 @@ function boundsFor(points) {
 
 function drawInk(stroke, opacity) {
   ctx.lineCap = ctx.lineJoin = 'round';
-  for (const [scale, color, alpha] of layers) {
-    ctx.lineWidth = PEN.width * scale;
-    ctx.strokeStyle = `rgba(${color}, ${opacity * alpha})`;
+  for (const [index, [scale, , alpha]] of layers.entries()) {
+    ctx.lineWidth = PEN.inkWidth * scale;
+    ctx.strokeStyle = withOpacity(laserColors[index], opacity * alpha * (index === 2 ? 1 : PEN.glow));
     ctx.stroke(stroke.path);
   }
 }
@@ -172,6 +199,7 @@ function draw() {
   const now = performance.now();
   if (previousBounds) ctx.clearRect(...previousBounds);
   clipTrail(now);
+  const inkFadeAt = inkReleasedAt + PEN.inkHold;
   const inkOpacity = activeInk ? 1 : Math.min(1, (inkFadeAt + PEN.inkFade - now) / PEN.inkFade);
   if (inkOpacity <= 0) finishedInk = null;
 
@@ -186,14 +214,14 @@ function draw() {
     drawInk(activeInk, 1);
   }
   previousBounds = visible.length ? boundsFor(visible) : null;
-  if (trail.length > 1) drawRibbon(now);
+  if (!activeInk && trail.length > 1) drawRibbon(now);
   if (activeHead) {
     const radius = PEN.head / 2;
     ctx.drawImage(sprite, head.x - radius, head.y - radius, PEN.head, PEN.head);
   }
   clearTimeout(inkTimer);
   const idleInk = finishedInk && !activeInk;
-  if (trail.length || (idleInk && inkFadeAt <= now)) requestDraw();
+  if ((!activeInk && trail.length) || (idleInk && inkFadeAt <= now)) requestDraw();
   else if (idleInk) inkTimer = setTimeout(requestDraw, Math.ceil(inkFadeAt - now));
 }
 
@@ -207,7 +235,8 @@ export function laserPoint(x, y, timestamp = performance.now()) {
   }
   const step = last ? Math.hypot(x - last.x, y - last.y) : 0;
   head = { x, y, t: Math.max(last?.t ?? 0, timestamp), distance: (last?.distance ?? 0) + step };
-  if (!activeInk && (!last || step >= 1.5)) {
+  // Keep motion history while drawing so the hover trail can resume immediately on release.
+  if (!last || step >= 1.5) {
     trail.push(head);
     clipTrail(head.t);
   }
@@ -217,7 +246,7 @@ export function laserPoint(x, y, timestamp = performance.now()) {
 export function laserInkPoint(x, y) {
   if (!activeInk) {
     // A new press revives the group only while it is still visible.
-    if (performance.now() >= inkFadeAt + PEN.inkFade) finishedInk = null;
+    if (performance.now() >= inkReleasedAt + PEN.inkHold + PEN.inkFade) finishedInk = null;
     const path = new Path2D();
     path.moveTo(x, y);
     activeInk = { path, min: { x, y }, max: { x, y }, last: { x, y }, hasSegment: false };
@@ -248,7 +277,7 @@ function expandInkBounds(stroke, x, y) {
 
 export function finishLaserInk(keep) {
   if (!activeInk) return;
-  if (keep) {
+  if (keep && activeInk.hasSegment) {
     const { path, last, min, max } = activeInk;
     path.lineTo(last.x, last.y);
     if (finishedInk) {
@@ -258,7 +287,7 @@ export function finishLaserInk(keep) {
     } else finishedInk = { path, min, max };
   }
   activeInk = null;
-  if (finishedInk) inkFadeAt = performance.now() + PEN.inkHold;
+  if (finishedInk) inkReleasedAt = performance.now();
   requestDraw();
 }
 

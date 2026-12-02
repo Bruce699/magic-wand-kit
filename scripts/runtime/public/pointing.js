@@ -79,22 +79,23 @@ function overlap(a, b, start, end) {
   return Math.max(0, Math.min(b, end) - Math.max(a, start));
 }
 
-function rankWindow(visits, targets, start, end, focus = null) {
+function rankWindow(visits, targets, start, end, focus = null, componentIds = null) {
   const ranks = new Map();
   const sequence = [];
   for (let index = firstWhere(visits, visit => visit.end > start); index < visits.length; index++) {
     const visit = visits[index];
     if (visit.start >= end) break;
-    const target = targets[visit.targetId];
+    const id = componentIds?.[visit.targetId] ?? visit.targetId;
+    const target = targets[id];
     if (!target || visit.gap || target.kind === 'canvas') continue;
     const dwell = overlap(visit.start, visit.end, start, end);
     if (dwell === 0) continue;
     const focused = focus ? overlap(visit.start, visit.end, focus[0], focus[1]) : 0;
-    const rank = ranks.get(visit.targetId) ?? { id: visit.targetId, dwell: 0, score: 0 };
+    const rank = ranks.get(id) ?? { id, dwell: 0, score: 0 };
     rank.dwell += dwell;
     rank.score += dwell + focused * 2;
-    ranks.set(visit.targetId, rank);
-    if (dwell >= 95) sequence.push([visit.targetId, Math.max(visit.start, start), Math.min(visit.end, end)]);
+    ranks.set(id, rank);
+    if (dwell >= 95) sequence.push([id, Math.max(visit.start, start), Math.min(visit.end, end)]);
   }
   const ordered = [...ranks.values()].sort((a, b) => b.score - a.score || b.dwell - a.dwell);
   const [first, second] = ordered;
@@ -103,6 +104,20 @@ function rankWindow(visits, targets, start, end, focus = null) {
     ambiguous: !first || first.dwell < 90 || Boolean(second && second.score >= first.score * .62),
     sequence,
   };
+}
+
+function componentTargetIds(trace) {
+  // At phrase level, moving across text and decoration can still be pointing at one named widget part.
+  return trace.targets.map((target, id) => {
+    if (target.kind !== 'widget' || !target.widget || !target.path || target.path === target.leafPath) return id;
+    return rememberTarget(trace, {
+      ...target,
+      key: `widget|${target.widget}|${target.path}|${target.path}`,
+      leafPath: target.path,
+      leafBox: target.box,
+      leafLabel: undefined,
+    });
+  });
 }
 
 const token = value => value.toLowerCase().replace(/[^\p{L}]/gu, '');
@@ -161,6 +176,7 @@ function speechTiming(native, words) {
 export function buildPointingReport(entry, spoken) {
   const trace = entry.pointing;
   const visits = makeVisits(trace.samples, entry.duration);
+  const componentIds = componentTargetIds(trace);
   const words = [];
   const segments = spoken.map(({ words: segmentWords = [], ...segment }) => {
     const wordStart = words.length;
@@ -168,7 +184,7 @@ export function buildPointingReport(entry, spoken) {
     const nativeTiming = entry.localSpeech && segmentWords.some(word => !word.estimated);
     const rank = rankWindow(visits, trace.targets,
       Math.max(0, segment.start - (nativeTiming ? 220 : 1500)),
-      Math.min(entry.duration, segment.end + (nativeTiming ? 170 : 0)));
+      Math.min(entry.duration, segment.end + (nativeTiming ? 170 : 0)), null, componentIds);
     const references = nativeTiming ? referenceAnchors(segmentWords, visits, trace, entry.duration) : [];
     return {
       ...segment,

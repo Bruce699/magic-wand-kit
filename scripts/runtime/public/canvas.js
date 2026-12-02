@@ -4,6 +4,8 @@ import { drawMap } from './map.js';
 const viewport = document.querySelector('#viewport');
 const world = document.querySelector('#world');
 const grid = document.querySelector('#grid');
+const board = document.querySelector('#widgets');
+const columns = Number(getComputedStyle(board).getPropertyValue('--widget-columns'));
 const camera = { x: 0, y: 0, zoom: 1 };
 let frame = 0;
 let touched = false;
@@ -149,6 +151,6 @@ export function canvasState() {
   return {
     camera: { ...camera },
     viewport: { width: viewport.clientWidth, height: viewport.clientHeight, top: viewport.offsetTop, devicePixelRatio },
-    layout: { width: world.offsetWidth, height: world.offsetHeight, columns: 12, widgets: document.querySelectorAll('[data-widget]').length },
+    layout: { width: world.offsetWidth, height: world.offsetHeight, columns, widgets: board.childElementCount },
   };
 }
