@@ -1,4 +1,4 @@
-const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 2000, inkFade: 300 };
+const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 2000, inkFade: 1000, inkRounding: 3.5 };
 const COLOR = {
   orange: '255, 128, 48',
   amber: '255, 180, 84',
@@ -15,7 +15,6 @@ const ctx = canvas.getContext('2d');
 const sprite = document.createElement('canvas');
 const spriteContext = sprite.getContext('2d');
 const trail = [];
-const ink = [];
 const padding = Math.ceil(Math.max(PEN.head / 2, PEN.width * layers[0][0] / 2)) + 2;
 
 let frame = 0;
@@ -24,6 +23,8 @@ let head = null;
 let pointing = false;
 let spriteRatio;
 let activeInk = null;
+let finishedInk = null;
+let inkFadeAt = 0;
 let inkTimer = 0;
 
 function requestDraw() {
@@ -50,7 +51,7 @@ function resize() {
     spriteContext.fillStyle = glow;
     spriteContext.fillRect(0, 0, sprite.width, sprite.height);
   }
-  if (head || trail.length || activeInk || ink.length) requestDraw();
+  if (head || trail.length || activeInk || finishedInk) requestDraw();
 }
 
 function smooth(points) {
@@ -143,13 +144,14 @@ function draw() {
   const now = performance.now();
   if (previousBounds) ctx.clearRect(...previousBounds);
   while (trail.length && now - trail[0].t >= PEN.fade) trail.shift();
-  while (ink.length && now >= ink[0].fadeAt + PEN.inkFade) ink.shift();
+  const inkOpacity = activeInk ? 1 : Math.min(1, (inkFadeAt + PEN.inkFade - now) / PEN.inkFade);
+  if (inkOpacity <= 0) finishedInk = null;
 
   const activeHead = pointing && head;
   const visible = activeHead ? [...trail, head] : [...trail];
-  for (const stroke of ink) {
-    visible.push(stroke.min, stroke.max);
-    drawInk(stroke, Math.min(1, (stroke.fadeAt + PEN.inkFade - now) / PEN.inkFade));
+  if (finishedInk) {
+    visible.push(finishedInk.min, finishedInk.max);
+    drawInk(finishedInk, inkOpacity);
   }
   if (activeInk) {
     visible.push(activeInk.min, activeInk.max);
@@ -162,8 +164,9 @@ function draw() {
     ctx.drawImage(sprite, head.x - radius, head.y - radius, PEN.head, PEN.head);
   }
   clearTimeout(inkTimer);
-  if (trail.length || (ink.length && ink[0].fadeAt <= now)) requestDraw();
-  else if (ink.length) inkTimer = setTimeout(requestDraw, Math.ceil(ink[0].fadeAt - now));
+  const idleInk = finishedInk && !activeInk;
+  if (trail.length || (idleInk && inkFadeAt <= now)) requestDraw();
+  else if (idleInk) inkTimer = setTimeout(requestDraw, Math.ceil(inkFadeAt - now));
 }
 
 export function laserPoint(x, y, timestamp = performance.now()) {
@@ -176,29 +179,55 @@ export function laserPoint(x, y, timestamp = performance.now()) {
 
 export function laserInkPoint(x, y) {
   if (!activeInk) {
+    // A new press revives the group only while it is still visible.
+    if (performance.now() >= inkFadeAt + PEN.inkFade) finishedInk = null;
     const path = new Path2D();
     path.moveTo(x, y);
-    activeInk = { path, min: { x, y }, max: { x, y } };
+    activeInk = { path, min: { x, y }, max: { x, y }, last: { x, y }, hasSegment: false };
     trail.length = 0;
   } else {
-    activeInk.path.lineTo(x, y);
-    activeInk.min.x = Math.min(activeInk.min.x, x);
-    activeInk.min.y = Math.min(activeInk.min.y, y);
-    activeInk.max.x = Math.max(activeInk.max.x, x);
-    activeInk.max.y = Math.max(activeInk.max.y, y);
+    const { path, last, hasSegment } = activeInk;
+    const dx = x - last.x;
+    const dy = y - last.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) return;
+    // Round only the last few pixels at each turn, keeping the rest of the stroke literal.
+    const cut = Math.min(.35, PEN.inkRounding / length);
+    if (hasSegment) path.quadraticCurveTo(last.x, last.y, last.x + dx * cut, last.y + dy * cut);
+    path.lineTo(x - dx * cut, y - dy * cut);
+    activeInk.last = { x, y };
+    activeInk.hasSegment = true;
+    expandInkBounds(activeInk, x, y);
   }
   requestDraw();
 }
 
+function expandInkBounds(stroke, x, y) {
+  stroke.min.x = Math.min(stroke.min.x, x);
+  stroke.min.y = Math.min(stroke.min.y, y);
+  stroke.max.x = Math.max(stroke.max.x, x);
+  stroke.max.y = Math.max(stroke.max.y, y);
+}
+
 export function finishLaserInk(keep) {
-  if (activeInk && keep) ink.push({ ...activeInk, fadeAt: performance.now() + PEN.inkHold });
+  if (!activeInk) return;
+  if (keep) {
+    const { path, last, min, max } = activeInk;
+    path.lineTo(last.x, last.y);
+    if (finishedInk) {
+      finishedInk.path.addPath(path);
+      expandInkBounds(finishedInk, min.x, min.y);
+      expandInkBounds(finishedInk, max.x, max.y);
+    } else finishedInk = { path, min, max };
+  }
   activeInk = null;
+  if (finishedInk) inkFadeAt = performance.now() + PEN.inkHold;
   requestDraw();
 }
 
 export function clearLaserInk() {
   activeInk = null;
-  ink.length = 0;
+  finishedInk = null;
   clearTimeout(inkTimer);
   requestDraw();
 }
