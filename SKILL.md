@@ -13,7 +13,7 @@ Launch the Wand from the **current local Codex chat**. Each launch binds to that
 
 With the preview or canvas focused, press **R** to start recording, point and speak, then press **R** again to stop and send. While recording, a floating single-line pill shows the latest words and a bright laser cursor leaves a fading trail. Magic Wand records element identity, pointer positions, and timestamps as you speak. Codex processes queued recordings when the chat is idle.
 
-While recording, hold the trackpad click or primary mouse button and drag to draw. Release to finish the stroke. Ink stays visible for about five seconds after release and is saved with the recording. Use two-finger pan and zoom as usual. You can send a drawing by itself by pressing **R** to stop.
+While recording, hold the trackpad click or primary mouse button and drag to draw. Release to finish the stroke. Ink stays solid for two seconds after release and is saved with the recording. Use two-finger pan and zoom as usual. You can send a drawing by itself by pressing **R** to stop.
 
 Project mode wraps a loopback HTTP(S) preview without editing project files. A project's embedding or script policies can limit the shortcut and pointing. If that happens, explain the limitation and offer the standalone canvas. Native apps and externally hosted pages need a local browser preview for project pointing.
 

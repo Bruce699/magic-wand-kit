@@ -1,4 +1,4 @@
-const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 5000, inkFade: 300 };
+const PEN = { head: 18, width: 3.6, fade: 450, inkHold: 2000, inkFade: 300 };
 const COLOR = {
   orange: '255, 128, 48',
   amber: '255, 180, 84',
