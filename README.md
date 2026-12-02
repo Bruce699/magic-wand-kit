@@ -10,4 +10,4 @@ Click **Start recording**, point and speak, then click **Stop and send**. Press 
 
 The kit requires Node.js 22 or later and a Codex CLI with `queue` support. On macOS it can build an on-device dictation helper with Apple Command Line Tools. Browser speech recognition is available as a fallback where supported.
 
-See [SKILL.md](SKILL.md) for the launch workflow, browser preview limits, and local report storage.
+For install-and-launch instructions you can hand to Codex, see the [agent guide](AGENT_GUIDE.md). [SKILL.md](SKILL.md) covers the launch workflow, browser preview limits, and local report storage.
