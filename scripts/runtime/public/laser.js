@@ -1,47 +1,65 @@
+const PEN = { head: 18, width: 3.6, fade: 450 };
+const COLOR = {
+  orange: '255, 128, 48',
+  amber: '255, 180, 84',
+  white: '255, 249, 231',
+};
+const layers = [
+  [3.2, COLOR.orange, .22],
+  [1.55, COLOR.amber, .78],
+  [.55, COLOR.white, .96],
+];
+
 const canvas = document.querySelector('#laser');
 const ctx = canvas.getContext('2d');
-const lifetime = 450;
-let trail = [];
+const sprite = document.createElement('canvas');
+const spriteContext = sprite.getContext('2d');
+const trail = [];
+const padding = Math.ceil(Math.max(PEN.head / 2, PEN.width * layers[0][0] / 2)) + 2;
+
 let frame = 0;
 let previousBounds = null;
 let head = null;
 let pointing = false;
-let ratio = 1;
+let spriteRatio;
 
-function resize() {
-  ratio = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.ceil(innerWidth * ratio);
-  canvas.height = Math.ceil(innerHeight * ratio);
-  ctx.scale(ratio, ratio);
-  previousBounds = null;
+function requestDraw() {
+  if (!frame) frame = requestAnimationFrame(draw);
 }
 
-addEventListener('resize', resize);
-resize();
+function resize() {
+  const ratio = devicePixelRatio || 1;
+  canvas.width = Math.ceil(innerWidth * ratio);
+  canvas.height = Math.ceil(innerHeight * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  previousBounds = null;
 
-const sprite = document.createElement('canvas');
-sprite.width = sprite.height = 64;
-const pen = sprite.getContext('2d');
-const glow = pen.createRadialGradient(32, 32, .2, 32, 32, 32);
-glow.addColorStop(0, '#fffdf0');
-glow.addColorStop(.12, '#fff4cf');
-glow.addColorStop(.22, '#ffab67');
-glow.addColorStop(.42, '#ff75349c');
-glow.addColorStop(1, '#ff592500');
-pen.fillStyle = glow;
-pen.fillRect(0, 0, 64, 64);
+  if (ratio !== spriteRatio) {
+    spriteRatio = ratio;
+    sprite.width = sprite.height = Math.ceil(PEN.head * ratio);
+    const radius = sprite.width / 2;
+    const glow = spriteContext.createRadialGradient(radius, radius, 0, radius, radius, radius);
+    glow.addColorStop(0, 'white');
+    glow.addColorStop(.2, `rgb(${COLOR.white})`);
+    glow.addColorStop(.42, `rgba(${COLOR.amber}, .96)`);
+    glow.addColorStop(.68, `rgba(${COLOR.orange}, .5)`);
+    glow.addColorStop(1, `rgba(${COLOR.orange}, 0)`);
+    spriteContext.fillStyle = glow;
+    spriteContext.fillRect(0, 0, sprite.width, sprite.height);
+  }
+  if (head || trail.length) requestDraw();
+}
 
 function smooth(points) {
-  if (points.length < 3) return points;
   const result = [points[0]];
   for (let index = 1; index < points.length; index++) {
     const a = points[index - 1];
     const b = points[index];
-    for (const w of [.25, .75]) {
+    for (const mix of [.25, .75]) {
       result.push({
-        x: a.x + (b.x - a.x) * w,
-        y: a.y + (b.y - a.y) * w,
-        t: a.t + (b.t - a.t) * w,
+        x: a.x + (b.x - a.x) * mix,
+        y: a.y + (b.y - a.y) * mix,
+        t: a.t + (b.t - a.t) * mix,
       });
     }
   }
@@ -49,52 +67,92 @@ function smooth(points) {
   return result;
 }
 
-function draw(now) {
-  frame = 0;
-  if (previousBounds) ctx.clearRect(...previousBounds);
-  while (trail.length && now - trail[0].t >= lifetime) trail.shift();
-  const activeHead = pointing && head;
-  const bounds = activeHead ? [...trail, head] : trail;
-  if (!bounds.length) {
-    previousBounds = null;
-    return;
-  }
-  const xs = bounds.map(point => point.x);
-  const ys = bounds.map(point => point.y);
-  const [left, top] = [Math.min(...xs) - 20, Math.min(...ys) - 20];
-  previousBounds = [left, top, Math.max(...xs) + 20 - left, Math.max(...ys) + 20 - top];
-
+function drawRibbon(now) {
   const points = smooth(smooth(trail));
-  for (const [width, color, opacity] of [[15, '#ff6329', .13], [6, '#ffa155', .7], [2, '#fff3dc', .95]]) {
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = color;
-    for (let index = 1; index < points.length; index++) {
-      const a = points[index - 1];
-      const b = points[index];
-      const life = Math.max(0, 1 - (now - b.t) / lifetime);
-      ctx.lineWidth = Math.max(.2, width * Math.sqrt(life));
-      ctx.globalAlpha = life * opacity;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+  const first = points[0];
+  const last = points.at(-1);
+  // If the stroke loops back to its start, use the newest segment as the axis.
+  const start = Math.hypot(last.x - first.x, last.y - first.y) >= 1
+    ? first : points.at(-2);
+  const brightness = Math.max(0, 1 - (now - last.t) / PEN.fade);
+  const edges = points.map((point, index) => {
+    const before = points[index - 1] ?? point;
+    const after = points[index + 1] ?? point;
+    let dx = after.x - before.x;
+    let dy = after.y - before.y;
+    if (Math.hypot(dx, dy) < .01) {
+      dx = after.x - point.x;
+      dy = after.y - point.y;
     }
+    const distance = Math.hypot(dx, dy) || 1;
+    const life = Math.max(0, 1 - (now - point.t) / PEN.fade);
+    const radius = PEN.width * .5 * Math.sqrt(life);
+    return { x: point.x, y: point.y, nx: -dy / distance * radius, ny: dx / distance * radius };
+  });
+
+  for (const [scale, color, opacity] of layers) {
+    const gradient = ctx.createLinearGradient(start.x, start.y, last.x, last.y);
+    const alpha = opacity * brightness;
+    gradient.addColorStop(0, `rgba(${color}, 0)`);
+    gradient.addColorStop(.6, `rgba(${color}, ${alpha * .5})`);
+    gradient.addColorStop(1, `rgba(${color}, ${alpha})`);
+
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(edges[0].x + edges[0].nx * scale, edges[0].y + edges[0].ny * scale);
+    for (const point of edges.slice(1)) ctx.lineTo(point.x + point.nx * scale, point.y + point.ny * scale);
+    for (let index = edges.length - 1; index >= 0; index--) {
+      const point = edges[index];
+      ctx.lineTo(point.x - point.nx * scale, point.y - point.ny * scale);
+    }
+    ctx.closePath();
+    ctx.fill();
   }
-  ctx.globalAlpha = 1;
-  if (activeHead) ctx.drawImage(sprite, head.x - 16, head.y - 16, 32, 32);
-  if (trail.length) frame = requestAnimationFrame(draw);
 }
 
-export function laserPoint(x, y) {
+function boundsFor(points) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  const left = Math.floor(minX - padding);
+  const top = Math.floor(minY - padding);
+  return [left, top, Math.ceil(maxX + padding) - left, Math.ceil(maxY + padding) - top];
+}
+
+function draw() {
+  frame = 0;
+  const now = performance.now();
+  if (previousBounds) ctx.clearRect(...previousBounds);
+  while (trail.length && now - trail[0].t >= PEN.fade) trail.shift();
+
+  const activeHead = pointing && head;
+  const visible = activeHead ? [...trail, head] : trail;
+  previousBounds = visible.length ? boundsFor(visible) : null;
+  if (trail.length > 1) drawRibbon(now);
+  if (activeHead) {
+    const radius = PEN.head / 2;
+    ctx.drawImage(sprite, head.x - radius, head.y - radius, PEN.head, PEN.head);
+  }
+  if (trail.length) requestDraw();
+}
+
+export function laserPoint(x, y, timestamp = performance.now()) {
   if (!pointing) return;
   const last = trail.at(-1);
-  head = { x, y, t: performance.now() };
+  head = { x, y, t: Math.max(last?.t ?? 0, timestamp) };
   if (!last || Math.hypot(x - last.x, y - last.y) >= 1.5) trail.push(head);
-  if (!frame) frame = requestAnimationFrame(draw);
+  requestDraw();
 }
 
 export function showLaser(point) {
-  trail = [];
+  trail.length = 0;
   head = null;
   pointing = true;
   document.body.classList.add('is-pointing');
@@ -102,12 +160,20 @@ export function showLaser(point) {
 }
 
 export function clearLaser() {
+  trail.length = 0;
   head = null;
-  if (pointing && !frame) frame = requestAnimationFrame(draw);
+  if (previousBounds) {
+    ctx.clearRect(...previousBounds);
+    previousBounds = null;
+  }
 }
 
 export function hideLaser() {
   pointing = false;
+  head = null;
   document.body.classList.remove('is-pointing');
-  if (!frame) frame = requestAnimationFrame(draw);
+  requestDraw();
 }
+
+addEventListener('resize', resize);
+resize();

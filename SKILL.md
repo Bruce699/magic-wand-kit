@@ -1,6 +1,6 @@
 ---
 name: magic-wand-kit
-description: Add Magic Wand pointing and voice feedback to a local web project or the standalone canvas. Use when someone asks to bring up Magic Wand, point at a project while dictating, or send a recording automatically to the current Codex chat.
+description: Add Magic Wand pointing and voice feedback to a local web project or the standalone canvas. Use when someone asks to bring up Magic Wand, point at a project while dictating, send a recording automatically to the current Codex chat, or interpret recorded Magic Wand feedback.
 ---
 
 # Magic Wand Kit
@@ -11,8 +11,12 @@ Launch the Wand from the **current local Codex chat**. Each launch binds to that
 2. Run `node "<skill-directory>/scripts/runtime/server.cjs" --url "<loopback-preview-url>"` in the invoking chat’s shell. Omit `--url` for the canvas. Use Node.js 22 or later and a Codex CLI with `queue` support. The runner uses the Desktop-bundled CLI when available and prints the exact chat ID and browser URL. Keep the process running. If this execution lacks the chat ID or queue support, explain that connection is unavailable in this environment.
 3. Open the printed URL in the chat’s browser pane and verify that the project loads and the launcher reports the current chat as linked. Leave that tab available. If this chat already has a live Wand for the same project, reuse its URL.
 
-With the preview or canvas focused, press **R** to start recording, point and speak, then press **R** again to stop and send. While recording, a floating single-line pill shows the latest words and a bright laser cursor leaves a fading trail. Pointing context is captured in the background. Codex processes queued recordings when the chat is idle.
+With the preview or canvas focused, press **R** to start recording, point and speak, then press **R** again to stop and send. While recording, a floating single-line pill shows the latest words and a bright laser cursor leaves a fading trail. Magic Wand records element identity, pointer positions, and timestamps as you speak. Codex processes queued recordings when the chat is idle.
 
 Project mode wraps a loopback HTTP(S) preview without editing project files. A project's embedding or script policies can limit the shortcut and pointing. If that happens, explain the limitation and offer the standalone canvas. Native apps and externally hosted pages need a local browser preview for project pointing.
 
 On macOS the runner builds the bundled on-device dictation helper if Apple Command Line Tools are available. The helper may ask for microphone and Speech Recognition permission on first use. When it is unavailable, speech relies on browser support. The runner stores reports and delivery receipts per chat and prints the report directory.
+
+## Use recorded feedback
+
+Read the transcript alongside its ordered focus, dwell times, and ambiguity flags. Use the cited element and position to scope the requested edit. When a phrase is ambiguous, crosses targets, or requires precise placement, use `scripts/runtime/inspect-report.cjs` to inspect only the relevant time window in the linked local report. See [AGENT_GUIDE.md](AGENT_GUIDE.md) for the command and its coordinate option.

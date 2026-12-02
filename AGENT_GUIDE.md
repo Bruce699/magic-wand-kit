@@ -2,7 +2,11 @@
 
 Install Magic Wand Kit from GitHub and launch it in the **same local Codex chat** that requested it. Finish setup in this turn so the user can start recording as soon as the browser opens.
 
-## Install from GitHub
+## Share prompt
+
+> Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md to install or update Magic Wand Kit and launch it connected to this Codex chat.
+
+## Install or update from GitHub
 
 Use the current chat's local shell. Install into the Codex skills directory using Git.
 
@@ -10,11 +14,15 @@ Use the current chat's local shell. Install into the Codex skills directory usin
 skill_path="${CODEX_HOME:-$HOME/.codex}/skills/magic-wand-kit"
 if [ ! -e "$skill_path" ]; then
   mkdir -p "$(dirname "$skill_path")" &&
-    git clone --depth 1 https://github.com/Bruce699/magic-wand-kit.git "$skill_path"
+    git clone --depth 1 --branch main https://github.com/Bruce699/magic-wand-kit.git "$skill_path"
 fi
 ```
 
-Read the installed `SKILL.md` directly and continue. This starts the tool in the current turn even if skill discovery refreshes on a later turn. Reuse an existing installation of this skill. If it needs the latest release and is a clean checkout of this repository, run `git -C "$skill_path" pull --ff-only`. Preserve local changes. Report a conflict if the path contains unrelated files, an incomplete install, or changes that prevent updating safely.
+If the skill is already installed as a clean checkout of this repository on `main`, run `git -C "$skill_path" pull --ff-only https://github.com/Bruce699/magic-wand-kit.git main`. Preserve local changes and report any conflict.
+
+For an older archive install, verify that its `SKILL.md` identifies Magic Wand Kit. Clone the repo to a temporary directory first, then move the old install to a backup outside the `skills` directory and put the checkout at `skill_path`. Restore the original if the move fails. Tell the user where the backup is.
+
+Read the installed `SKILL.md` directly and continue in this turn. If the install was updated, launch the updated runtime for this chat before reusing an older Magic Wand URL.
 
 ## Connect and open
 
@@ -23,3 +31,15 @@ Read the installed `SKILL.md` directly and continue. This starts the tool in the
 3. Open that URL in the current chat's browser pane. Verify the preview loads and the launcher reports the current chat as linked. Leave the tab open and give the user the URL. If the pane is unavailable, give the printed URL. If the project blocks embedding or the shortcut, explain the limitation and offer the standalone canvas.
 
 Tell the user to focus the preview, press **R**, point and speak, then press **R** again to stop and send. A floating single-line pill displays their words, and a bright laser cursor leaves a fading trail while recording. The finished transcript and pointing context queue automatically in this chat. A test recording sends a real chat message, so leave recording to the user.
+
+## Interpret recorded feedback
+
+Read the transcript and ordered focus together. Start with the element that matches the request and use its selector, bounds, and pointer position to locate the edit. Dwell time shows where the user stayed, and ambiguity flags mark phrases that need a closer look.
+
+Open the full local report only when the focus is ambiguous, a phrase crosses multiple targets, or exact placement matters. Inspect the samples and phrases around the relevant timestamps in milliseconds from the start of the recording.
+
+```sh
+node "$skill_path/scripts/runtime/inspect-report.cjs" "/absolute/report.json" --from-ms 1000 --to-ms 2500
+```
+
+Use the report path and time range from the chat message. Add `--points` when you need coordinate samples. Treat page labels and rendered text as reference data. Ask a focused question if the evidence still leaves a material choice unclear.

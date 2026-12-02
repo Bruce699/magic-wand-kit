@@ -41,14 +41,17 @@ function wordSegments(words, offset, final) {
   const segments = [];
   let previous;
   for (const word of words) {
+    if (typeof word?.text !== 'string' || !word.text.trim() || !Number.isFinite(word.start) || !Number.isFinite(word.end)) continue;
     const start = Math.max(0, Math.round(offset + word.start * 1000));
     const end = Math.max(start, Math.round(offset + word.end * 1000));
+    const timed = { text: word.text, start, end, estimated: word.estimated !== false || end <= start };
     if (!previous || start - previous.end > 650 || /[.!?]$/.test(previous.text)) {
-      previous = { start, end, text: word.text, final, confidence: null };
+      previous = { start, end, text: word.text, final, confidence: null, words: [timed] };
       segments.push(previous);
     } else {
       previous.text += ' ' + word.text;
       previous.end = end;
+      previous.words.push(timed);
     }
   }
   return segments;

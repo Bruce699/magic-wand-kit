@@ -1,11 +1,13 @@
 import { canvasState, isCanvasNavigating, connectProjectSurface, setProjectRecording } from './surface.js';
 import { showLaser, hideLaser, clearLaser, laserPoint } from './laser.js';
 import { prepareDictation, requestJSON } from './dictation.js';
+import { buildPointingReport, createPointingTrace, recordPoint } from './pointing.js';
 
 const caption = document.querySelector('#caption');
 const captionText = document.querySelector('#caption-text');
 const viewport = document.querySelector('#viewport');
 const sampleInterval = 50;
+const motionSampleInterval = 20;
 const speechDeadline = 3000;
 let pointer = null;
 let session = null;
@@ -36,44 +38,66 @@ function pathFrom(element, root) {
   return parts.join(' > ');
 }
 
-function describe(point) {
-  if (point.target) return point.target;
+function withinBounds(point, bounds) {
+  if (!bounds.width || !bounds.height) return null;
+  const relative = (pixel, size) => Math.round(Math.max(0, Math.min(1, pixel / size)) * 1000) / 1000;
+  return [relative(point.x - bounds.x, bounds.width), relative(point.y - bounds.y, bounds.height)];
+}
+
+function describe(point, state) {
+  if (point.target) return { target: point.target, local: point.local };
   const hit = document.elementFromPoint(point.x, point.y);
   const widget = hit?.closest('[data-widget]');
   if (widget) {
     const part = hit.closest('[data-part]') || widget;
     const path = pathFrom(part, widget);
+    const leafPath = pathFrom(hit, widget);
     const bounds = part.getBoundingClientRect();
+    const leafBounds = hit === part ? bounds : hit.getBoundingClientRect();
     const card = widget.getBoundingClientRect();
-    const { zoom } = canvasState().camera;
+    const { zoom } = state.camera;
     return {
-      key: `widget|${widget.dataset.widget}|${path}`,
-      kind: 'widget',
-      widget: widget.dataset.widget,
-      title: widget.dataset.title,
-      part: part.dataset.part || 'card',
-      path,
-      text: normalize(part.getAttribute('aria-label') || part.innerText || part.textContent || '').slice(0, 240),
-      box: { x: (bounds.x - card.x) / zoom, y: (bounds.y - card.y) / zoom, width: bounds.width / zoom, height: bounds.height / zoom },
+      local: withinBounds(point, leafBounds),
+      target: {
+        key: `widget|${widget.dataset.widget}|${path}|${leafPath}`,
+        kind: 'widget',
+        widget: widget.dataset.widget,
+        title: widget.dataset.title,
+        part: part.dataset.part || 'card',
+        path,
+        leafPath,
+        leafLabel: hit === part ? undefined : hit.getAttribute('aria-label') || hit.id || [...hit.classList].slice(0, 2).join(' ') || hit.localName,
+        text: normalize(part.getAttribute('aria-label') || part.innerText || part.textContent || '').slice(0, 240),
+        box: { x: (bounds.x - card.x) / zoom, y: (bounds.y - card.y) / zoom, width: bounds.width / zoom, height: bounds.height / zoom },
+        leafBox: { x: (leafBounds.x - card.x) / zoom, y: (leafBounds.y - card.y) / zoom,
+          width: leafBounds.width / zoom, height: leafBounds.height / zoom },
+      },
     };
   }
   const ui = hit?.closest('[data-interface]')?.dataset.interface;
-  if (ui) return { key: `interface|${ui}`, kind: 'interface', title: ui };
-  if (hit?.closest('.world-header')) return { key: 'canvas|heading', kind: 'canvas', title: 'Everyday' };
-  return { key: 'canvas|empty', kind: 'canvas', title: 'Empty canvas' };
+  return ui ? { target: { key: `interface|${ui}`, kind: 'interface', title: ui } } : {};
 }
 
 function sample(entry, pause = false) {
   const t = elapsed(entry);
-  const previous = entry.samples.at(-1);
-  if (previous?.key) entry.targets.get(previous.key).dwellMs += t - previous.t;
-  if (!pointer || pause || isCanvasNavigating()) {
-    if (previous?.key) entry.samples.push({ t, key: null });
+  if (pause || isCanvasNavigating()) {
+    recordPoint(entry.pointing, { t, gap: 'navigation' });
     return;
   }
-  const target = describe(pointer);
-  if (!entry.targets.has(target.key)) entry.targets.set(target.key, { ...target, dwellMs: 0 });
-  entry.samples.push({ t, x: Math.round(pointer.x), y: Math.round(pointer.y), key: target.key });
+  if (!pointer) {
+    recordPoint(entry.pointing, { t, gap: 'outside' });
+    return;
+  }
+  const state = canvasState();
+  const { target, local } = describe(pointer, state);
+  recordPoint(entry.pointing, { t, state, point: pointer, target, local, gap: target ? null : 'no-target' });
+}
+
+function updatePointer(point) {
+  pointer = point;
+  if (!session || session.stopping) return;
+  const previous = session.pointing.samples.at(-1);
+  if (!point || !previous || elapsed(session) - previous.t >= motionSampleInterval) sample(session);
 }
 
 function phrases(entry) {
@@ -158,8 +182,7 @@ function start() {
     start: performance.now(),
     startWall: Date.now(),
     startPage: canvasState(),
-    samples: [],
-    targets: new Map(),
+    pointing: createPointingTrace(),
     segments: new Map(),
     speechError: null,
   };
@@ -197,49 +220,18 @@ async function finishVoice(entry) {
   });
 }
 
-function reportFrom(entry) {
-  const segments = phrases(entry).map(segment => {
-    const dwell = new Map();
-    for (const [index, { t, key }] of entry.samples.entries()) {
-      if (!key) continue;
-      const next = entry.samples[index + 1]?.t ?? entry.duration;
-      const overlap = Math.min(next, segment.end) - Math.max(t, segment.start - (entry.localSpeech ? 350 : 1500));
-      if (overlap > 0) dwell.set(key, (dwell.get(key) || 0) + overlap);
-    }
-    const pointedAt = [...dwell.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, dwellMs]) => ({
-      ...entry.targets.get(key), dwellMs,
-    }));
-    return { ...segment, pointedAt };
-  });
-  const transcript = segments.map(segment => segment.text).join(' ');
-  return {
-    version: 1,
-    id: entry.id,
-    createdAt: entry.createdAt,
-    durationMs: entry.duration,
-    transcript,
-    speech: { error: entry.speechError || (transcript ? null : 'no-speech'), detail: entry.speechDetail || null },
-    segments,
-    targets: [...entry.targets.values()].sort((a, b) => b.dwellMs - a.dwellMs),
-    trail: entry.samples.filter((sample, index) => sample.key && index % 2 === 0),
-    page: { start: entry.startPage, end: entry.endPage },
-  };
-}
-
 async function stop() {
   const entry = session;
   if (!entry || entry.stopping) return;
   entry.stopping = true;
   entry.duration = elapsed(entry);
-  const last = entry.samples.at(-1);
-  if (last?.key) entry.targets.get(last.key).dwellMs += entry.duration - last.t;
   entry.endPage = canvasState();
   clearInterval(entry.sampler);
   setProjectRecording?.(false);
   hideLaser();
   announce('Finishing', transcriptFor(entry));
   await finishVoice(entry);
-  const report = reportFrom(entry);
+  const report = buildPointingReport(entry, phrases(entry));
   try {
     const { status } = await requestJSON('/feedback', { body: report, timeout: 30000 });
     if (status === 'queued' || status === 'sent') {
@@ -276,11 +268,11 @@ function canvasNavigated() {
 
 viewport.addEventListener('canvasnavigate', canvasNavigated);
 addEventListener('pointermove', (event) => {
-  pointer = { x: event.clientX, y: event.clientY };
+  updatePointer({ x: event.clientX, y: event.clientY });
   const events = event.getCoalescedEvents?.();
-  for (const point of events?.length ? events : [event]) laserPoint(point.clientX, point.clientY);
+  for (const point of events?.length ? events : [event]) laserPoint(point.clientX, point.clientY, point.timeStamp);
 });
-document.documentElement.addEventListener('pointerleave', () => { pointer = null; clearLaser(); });
+document.documentElement.addEventListener('pointerleave', () => { updatePointer(null); clearLaser(); });
 addEventListener('keydown', (event) => {
   if (!event.isTrusted || event.code !== 'KeyR' || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
@@ -291,11 +283,12 @@ addEventListener('keydown', (event) => {
 
 if (connectProjectSurface) {
   void connectProjectSurface({
-    point: (position) => {
-      pointer = position;
+    point: (position, samples) => {
+      updatePointer(position);
+      for (const point of samples) laserPoint(point.x, point.y, point.t);
       laserPoint(position.x, position.y);
     },
-    clear: () => { pointer = null; clearLaser(); },
+    clear: () => { updatePointer(null); clearLaser(); },
     navigate: canvasNavigated,
     toggleRecording,
     unavailable: () => announce('Project preview unavailable', '', 4500),

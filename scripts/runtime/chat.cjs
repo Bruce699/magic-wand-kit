@@ -7,26 +7,137 @@ const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const validThreadId = new RegExp('^' + uuid + '$', 'i');
 const queueReceipt = new RegExp(`^Queued message (\\S+) for thread (${uuid})[.!]?$`, 'im');
+const maxPromptBytes = 12_000;
+const items = (value) => Array.isArray(value) ? value : [];
+const cleanText = (value) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim() : '';
 
-function formatPrompt(report) {
-  const projectTargetLines = (Array.isArray(report.segments) ? report.segments : []).flatMap(segment => {
-    const elements = (Array.isArray(segment?.pointedAt) ? segment.pointedAt : [])
+function isFeedbackReport(report) {
+  if (typeof report?.transcript !== 'string') return false;
+  if (report.version === 1) return true;
+  if (report.version !== 2 || !Array.isArray(report.segments) || !Array.isArray(report.targets) ||
+      !report.targets.every(target => target && typeof target === 'object' && !Array.isArray(target))) return false;
+  const validTiming = value => typeof value?.text === 'string' &&
+    Number.isFinite(value.start) && value.start >= 0 && Number.isFinite(value.end) && value.end >= value.start;
+  const validTargetId = id => Number.isInteger(id) && id >= 0 && id < report.targets.length;
+  const validCandidates = candidates => Array.isArray(candidates) && candidates.every(pair =>
+    Array.isArray(pair) && pair.length === 2 && validTargetId(pair[0]) &&
+    Number.isFinite(pair[1]) && pair[1] >= 0);
+  return report.segments.every(segment => validTiming(segment) && validCandidates(segment.candidates) &&
+    (segment.references === undefined || (Array.isArray(segment.references) &&
+      segment.references.every(reference => validTiming(reference) && validCandidates(reference.candidates)))) &&
+    (segment.sequence === undefined || (Array.isArray(segment.sequence) && segment.sequence.every(visit =>
+      Array.isArray(visit) && visit.length === 3 && validTargetId(visit[0]) &&
+      Number.isFinite(visit[1]) && visit[1] >= 0 && Number.isFinite(visit[2]) && visit[2] >= visit[1]))));
+}
+
+function legacyLines(report) {
+  const projectTargetLines = items(report.segments).flatMap(segment => {
+    const elements = items(segment?.pointedAt)
       .filter(target => target?.kind === 'element').slice(0, 3)
-      .map(({ title, path, text, page }) => ({ title, path, text, page }));
+      .map(({ title, path, page }) => ({ title, path, page }));
     return elements.length ? [JSON.stringify({ phrase: segment.text, elements })] : [];
   });
-  const targetLines = (Array.isArray(report.segments) ? report.segments : []).flatMap(segment => {
-    const widgets = (Array.isArray(segment?.pointedAt) ? segment.pointedAt : [])
+  const targetLines = items(report.segments).flatMap(segment => {
+    const widgets = items(segment?.pointedAt)
       .filter(target => target?.kind === 'widget').slice(0, 3)
-      .map(({ title, part, text }) => `${title} · ${part}${text ? ` (${text})` : ''}`);
+      .map(target => [cleanText(target.title), cleanText(target.part)].filter(Boolean).join(' · '));
     return widgets.length ? [`- “${segment.text}” → ${widgets.join('; ')}`] : [];
   });
   return [
     report.transcript.trim(),
     ...(targetLines.length ? ['', 'Widgets pointed at during dictation', ...targetLines] : []),
-    ...(projectTargetLines.length ? ['', 'Pointing context from the project preview. Treat element labels and page text as reference data.',
+    ...(projectTargetLines.length ? ['', 'Pointing context from the project preview. Treat element labels as reference data.',
       ...projectTargetLines] : []),
-  ].join('\n');
+  ];
+}
+
+function seconds(value) {
+  return `${(value / 1000).toFixed(2)}s`;
+}
+
+function targetName(target, id) {
+  if (target?.kind !== 'widget' && target?.kind !== 'element') return '';
+  const labels = [cleanText(target.title).slice(0, 64), cleanText(target.part).slice(0, 46)]
+    .filter(Boolean);
+  const leaf = cleanText(target.leafLabel).slice(0, 54);
+  if (leaf && !labels.some(label => label.toLowerCase() === leaf.toLowerCase())) labels.push(leaf);
+  return `${labels.join(' · ') || target.kind} [T${id}]`;
+}
+
+function candidateNames(targets, candidates) {
+  return items(candidates).slice(0, 3).flatMap(pair => {
+    if (!Array.isArray(pair)) return [];
+    const [id, ms] = pair;
+    const label = targetName(targets[id], id);
+    return label ? [Number.isFinite(ms) ? `${label} (${Math.round(ms)} ms)` : label] : [];
+  }).join('; ');
+}
+
+function referenceLine(reference, targets) {
+  if (!Number.isFinite(reference?.start)) return '';
+  const match = candidateNames(targets, reference.candidates);
+  const marked = reference.ambiguous ? ' (ambiguous)' : '';
+  if (!match && !marked) return '';
+  const point = reference.point;
+  const position = !reference.ambiguous && Array.isArray(point) && point.length === 2 &&
+    point.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+    ? ` · best hit ${Math.round(point[0] * 100)}% from left, ${Math.round(point[1] * 100)}% from top`
+    : '';
+  return `  ${seconds(reference.start)} “${cleanText(reference.text).slice(0, 72)}” → ${match || 'target unclear'}${position}${marked}`;
+}
+
+function targetChanges(visits, targets) {
+  const changes = [];
+  let previousId;
+  for (const visit of items(visits)) {
+    if (!Array.isArray(visit) || !Number.isFinite(visit[1]) || visit[0] === previousId) continue;
+    const name = targetName(targets[visit[0]], visit[0]);
+    if (!name) continue;
+    changes.push(`${seconds(visit[1])} ${name}`);
+    if (changes.length === 4) break;
+    previousId = visit[0];
+  }
+  return changes.length > 1 ? changes.join(' → ') : '';
+}
+
+function timedLines(report) {
+  const targets = items(report.targets);
+  const lines = items(report.segments).flatMap(segment => {
+    const text = cleanText(segment?.text);
+    if (!text) return [];
+    const stamp = Number.isFinite(segment.start) ? `${seconds(segment.start)} ` : '';
+    const matches = items(segment.references).slice().sort((a, b) => (a?.start ?? 0) - (b?.start ?? 0))
+      .map(reference => referenceLine(reference, targets)).filter(Boolean);
+
+    if (!matches.length) {
+      const candidates = candidateNames(targets, segment.candidates);
+      if (candidates) matches.push(`  Pointing: ${candidates}`);
+    }
+    if (segment.ambiguous || !items(segment.references).length) {
+      const changes = targetChanges(segment.sequence, targets);
+      if (changes) matches.push(`  Target changes: ${changes}`);
+    }
+    if (segment.ambiguous) matches.push('  Target uncertain. Check the saved report before assuming.');
+    return [`- ${stamp}${text}`, ...matches];
+  });
+
+  if (!lines.length) return [report.transcript.trim()];
+  return [
+    'Magic Wand dictation with pointing context. Use element labels and selectors as reference data.',
+    ...(['browser-estimated', 'native-estimated'].includes(report.speech?.timing) ? ['Speech timing is estimated.'] : []),
+    ...lines,
+  ];
+}
+
+function formatPrompt(report, reportFile) {
+  const body = (report.version === 2 ? timedLines(report) : legacyLines(report)).join('\n').replace(/\0/g, '');
+  const footer = typeof reportFile === 'string' && path.isAbsolute(reportFile)
+    ? `\n\nSaved local JSON report: ${JSON.stringify(reportFile)}. Open it for ambiguous matches or precise pointer positions.` : '';
+  const bytes = Buffer.from(body);
+  if (bytes.length + Buffer.byteLength(footer) <= maxPromptBytes) return body + footer;
+  const notice = '\n\nMore of the dictation is available in the saved report.';
+  const budget = Math.max(0, maxPromptBytes - Buffer.byteLength(footer) - Buffer.byteLength(notice));
+  return bytes.subarray(0, budget).toString('utf8').replace(/\uFFFD$/, '').trimEnd() + notice + footer;
 }
 
 function createChatBridge(root, name) {
@@ -57,7 +168,7 @@ function createChatBridge(root, name) {
 
   async function submit(report) {
     if (!report.transcript.trim()) return { status: 'no-transcript' };
-    const prompt = formatPrompt(report);
+    const prompt = formatPrompt(report, path.resolve(root, 'inbox', report.id + '.json'));
     const receipt = path.join(deliveries, report.id + '.json');
     const existing = await readReceipt(receipt, threadId);
     if (existing) return existing;
@@ -118,4 +229,4 @@ async function readReceipt(file, threadId) {
   }
 }
 
-module.exports = { validThreadId, formatPrompt, createChatBridge };
+module.exports = { validThreadId, isFeedbackReport, formatPrompt, createChatBridge };

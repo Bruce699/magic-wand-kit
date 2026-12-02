@@ -3,13 +3,16 @@
   const parentOrigin = document.currentScript?.dataset.parentOrigin;
   if (!parentOrigin || parent === window) return;
 
-  const editSelector = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+  const editSelector = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[role="spinbutton"]';
   const interactiveSelector = 'button,a,[role="button"],[role="link"],label,summary,input,textarea,select';
   const postToPort = Function.call.bind(MessagePort.prototype.postMessage);
   let channel;
   let position;
+  const pendingPoints = [];
   let pendingFrame;
   let navigationTimer;
+  let navigationFrame;
+  let scrollContainer;
   let scrolling = false;
   let cursorStyle;
 
@@ -18,36 +21,102 @@
   }
 
   function elementPath(element) {
-    const parts = [];
-    for (let current = element; current && parts.length < 6; current = current.parentElement) {
-      if (current.id) {
-        parts.unshift('#' + CSS.escape(current.id));
-        break;
+    const scopes = [];
+    for (let rootElement = element; rootElement; rootElement = rootElement.getRootNode().host) {
+      const root = rootElement.getRootNode();
+      const parts = [];
+      for (let current = rootElement; current; current = current.parentElement) {
+        if (current.id && root.getElementById?.(current.id) === current) {
+          parts.unshift('#' + CSS.escape(current.id));
+          break;
+        }
+        const index = current.parentElement ? Array.prototype.indexOf.call(current.parentElement.children, current) + 1 : 0;
+        parts.unshift(CSS.escape(current.localName) + (index ? `:nth-child(${index})` : ''));
       }
-      const index = current.parentElement ? [...current.parentElement.children].indexOf(current) + 1 : 0;
-      parts.unshift(CSS.escape(current.localName) + (index ? `:nth-child(${index})` : ''));
+      scopes.unshift(parts.join(' > '));
     }
-    return parts.join(' > ').slice(0, 400);
+    const path = scopes.join(' >>> ');
+    return path.length <= 400 ? path : '…' + path.slice(-399);
+  }
+
+  function findLeaf(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    while (hit?.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint?.(x, y);
+      if (!inner || inner === hit ||
+          (inner.getRootNode() !== hit.shadowRoot && inner.assignedSlot?.getRootNode() !== hit.shadowRoot)) break;
+      hit = inner;
+    }
+    return hit;
+  }
+
+  function composedParent(element) {
+    return element.assignedSlot || element.parentElement || element.getRootNode().host;
+  }
+
+  function closestComposed(element, selector) {
+    for (let current = element; current; current = composedParent(current)) {
+      if (current.matches(selector)) return current;
+    }
+    return null;
+  }
+
+  function containsEditable(element) {
+    return element.isContentEditable || closestComposed(element, editSelector) || element.querySelector(editSelector);
+  }
+
+  function label(element, limit) {
+    return tidy(element.getAttribute('aria-label') || element.getAttribute('title') || element.getAttribute('alt'), limit);
+  }
+
+  function leafRegion(element, x, y) {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return undefined;
+    const relative = (offset, length) => Math.max(0, Math.min(1, offset / length));
+    return [relative(x - left, width), relative(y - top, height)];
+  }
+
+  function frameState() {
+    const container = scrollContainer?.isConnected ? scrollContainer : null;
+    return {
+      page: location.pathname.slice(0, 300),
+      scroll: [window.scrollX, window.scrollY],
+      ...(container && { scrollContainer: {
+        path: elementPath(container),
+        scroll: [container.scrollLeft, container.scrollTop],
+      } }),
+    };
   }
 
   function sendPointer() {
     pendingFrame = null;
     if (!channel || !position || scrolling) return;
     const { x, y } = position;
-    const hit = document.elementFromPoint(x, y);
-    const element = hit?.closest(interactiveSelector) || hit;
-    if (!element || element === document.body || element === document.documentElement) {
-      postToPort(channel, { type: 'clear' });
-      return;
+    const now = performance.now();
+    const motion = pendingPoints.splice(0).map(point => ({
+      x: point.clientX,
+      y: point.clientY,
+      age: Math.max(0, now - point.timeStamp),
+    }));
+    const hit = findLeaf(x, y);
+    const element = closestComposed(hit, interactiveSelector) || hit;
+    const state = frameState();
+    const message = { type: 'pointer', x, y, motion, frame: state };
+    if (element && element !== document.body && element !== document.documentElement) {
+      const privateLeaf = containsEditable(hit);
+      const privateElement = privateLeaf || containsEditable(element);
+      message.local = leafRegion(hit, x, y);
+      message.target = {
+        kind: 'element',
+        title: (!privateElement && label(element, 96)) || element.localName,
+        path: elementPath(element),
+        text: privateElement ? '' : tidy(element.innerText, 200),
+        page: state.page,
+        leafPath: elementPath(hit),
+        leafLabel: privateLeaf ? '' : label(hit, 96) || tidy(hit.innerText, 96),
+      };
     }
-    const selectable = element.matches(editSelector) || element.isContentEditable;
-    const title = tidy(element.getAttribute('aria-label') || element.getAttribute('title'), 96) || element.localName;
-    const text = selectable ? '' : tidy(element.innerText, 200);
-    postToPort(channel, {
-      type: 'pointer',
-      x, y,
-      target: { kind: 'element', title, path: elementPath(element), text, page: location.pathname.slice(0, 300) },
-    });
+    postToPort(channel, message);
   }
 
   function requestPointer() {
@@ -56,16 +125,29 @@
 
   function clearPointer() {
     position = null;
+    pendingPoints.length = 0;
     if (channel) postToPort(channel, { type: 'clear' });
+  }
+
+  function announceNavigation() {
+    navigationFrame = null;
+    if (channel) postToPort(channel, { type: 'navigation', active: scrolling, frame: frameState() });
   }
 
   function trackNavigation(event) {
     if (!event.isTrusted) return;
-    if (!scrolling && channel) postToPort(channel, { type: 'navigation' });
+    if (event.type === 'scroll') {
+      const target = event.target;
+      scrollContainer = target?.nodeType === 1 && target !== document.scrollingElement ? target : null;
+    }
     scrolling = true;
+    if (navigationFrame == null) navigationFrame = requestAnimationFrame(announceNavigation);
+    pendingPoints.length = 0;
     clearTimeout(navigationTimer);
     navigationTimer = setTimeout(() => {
       scrolling = false;
+      if (navigationFrame != null) cancelAnimationFrame(navigationFrame);
+      announceNavigation();
       requestPointer();
     }, 160);
   }
@@ -86,7 +168,7 @@
     port.onmessage = ({ data }) => {
       if (data?.type === 'recording' && typeof data.active === 'boolean') setRecording(data.active);
     };
-    postToPort(channel, { type: 'connected' });
+    postToPort(channel, { type: 'connected', frame: frameState() });
     requestPointer();
   }
 
@@ -134,6 +216,11 @@
   addEventListener('pointermove', event => {
     if (!event.isTrusted) return;
     position = { x: event.clientX, y: event.clientY };
+    if (!scrolling && cursorStyle) {
+      const coalesced = event.getCoalescedEvents?.();
+      pendingPoints.push(...(coalesced?.length ? coalesced : [event]).slice(-32));
+      if (pendingPoints.length > 32) pendingPoints.splice(0, pendingPoints.length - 32);
+    }
     requestPointer();
   }, { passive: true });
   document.documentElement?.addEventListener('pointerleave', clearPointer, { passive: true });

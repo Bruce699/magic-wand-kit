@@ -39,6 +39,7 @@ class SpeechTranscript {
           text,
           start: word.start + duration * index,
           end: word.start + duration * (index + 1),
+          estimated: tokens.length > 1 || duration <= 0,
         }));
       });
       this.settled = settled ?? timed;
@@ -56,6 +57,7 @@ class SpeechTranscript {
         text,
         start: base + duration * (index - common),
         end: base + duration * (index - common + 1),
+        estimated: true,
       });
       this.settled = settled;
     }

@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const { homedir } = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { parseArgs } = require('node:util');
-const { validThreadId, createChatBridge } = require('./chat.cjs');
+const { validThreadId, isFeedbackReport, createChatBridge } = require('./chat.cjs');
 
 const { values } = parseArgs({ options: {
   port: { type: 'string', default: '0' },
@@ -60,7 +60,8 @@ async function saveReport(report) {
   const file = path.join(inbox, report.id + '.json');
   const temp = path.join(inbox, '.' + randomUUID() + '.tmp');
   try {
-    await fs.writeFile(temp, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+    const indentation = report.version === 1 ? 2 : 0;
+    await fs.writeFile(temp, JSON.stringify(report, null, indentation) + '\n', { mode: 0o600 });
     try {
       await fs.link(temp, file);
       return report;
@@ -118,7 +119,7 @@ async function handle(request, response) {
   }
 
   const body = await readBody(request);
-  if (!body || !validId.test(body.id || '')) return json(response, 400, { error: 'Invalid session.' });
+  if (typeof body?.id !== 'string' || !validId.test(body.id)) return json(response, 400, { error: 'Invalid session.' });
   if (url.pathname === '/voice/start' && voice) {
     if (voice.child) return json(response, 409, { error: 'The previous recording is still closing.' });
     const locale = typeof body.locale === 'string' && /^[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(body.locale) ?
@@ -131,7 +132,8 @@ async function handle(request, response) {
     voice.stop(body.id);
     return json(response, 200, { id: body.id });
   }
-  if (url.pathname === '/feedback' && body.version === 1 && typeof body.transcript === 'string') {
+  if (url.pathname === '/feedback') {
+    if (!isFeedbackReport(body)) return json(response, 400, { error: 'Invalid feedback report.' });
     const report = await saveReport(body);
     const result = await chat.submit(report);
     return json(response, 201, { saved: report.id, ...result });
