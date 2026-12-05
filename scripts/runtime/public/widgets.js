@@ -1,76 +1,111 @@
 import { drawWidgetIcons } from './widget-icons.js';
+import { everydayCards } from './everyday-widgets.js';
+import { demoIssues } from './widget-issues.js';
 
-const bars = (values) => values.map(value => `<i style="--value:${value}%"></i>`).join('');
-const line = (id, label) => `<canvas class="sparkline" data-part="chart" data-chart="${id}" role="img" aria-label="${label}"></canvas>`;
-const checklist = (items, done) => items.map((item, index) =>
-  `<li data-part="task" class="${index < done ? 'checked' : ''}"><i aria-hidden="true">${index < done ? '✓' : ''}</i>${item}</li>`).join('');
+const tones = ['graphite', 'slate', 'sage', 'sand', 'plum', 'ash', 'mist', 'clay'];
+
+const bars = (values, component) => values.map((value, index) =>
+  `<i data-component="${component} ${index + 1}" style="--value:${value}%"></i>`).join('');
+const line = (id, component, label) =>
+  `<canvas class="sparkline" data-part="chart" data-component="${component}" data-chart="${id}" role="img" aria-label="${label}"></canvas>`;
+const checklist = (items, done, component) => items.map((item, index) =>
+  `<li data-part="task" data-component="${component}" class="${index < done ? 'checked' : ''}"><i data-component="Completion marker" aria-hidden="true">${index < done ? '✓' : ''}</i>${item}</li>`).join('');
 
 export const widgets = [
   ['weather', 'Weather', `
-    <div class="weather-main" data-part="conditions"><div class="sun" aria-hidden="true"></div><strong>64°</strong><div>Mostly sunny</div></div>
-    <div class="widget-bottom" data-part="forecast"><span>Brooklyn, NY</span><span>H 68° <b> / </b> L 54°</span></div>`],
+    <div class="weather-main" data-part="conditions"><div class="sun" data-component="Conditions icon" aria-hidden="true"></div><strong data-component="Temperature">64°</strong><div data-component="Conditions label">Mostly sunny</div></div>
+    <div class="widget-bottom" data-part="forecast"><span data-component="Forecast location">Brooklyn, NY</span><span data-component="High and low temperatures">H 68° <b data-component="Forecast separator"> / </b> L 54°</span></div>`],
   ['map', 'Map', `
     <canvas id="street-map" data-part="street map" role="img" aria-label="Illustrated street map of lower Manhattan and Brooklyn"></canvas>
-    <div class="map-tag" data-part="location"><i></i><div><strong>Brooklyn</strong><small>New York, NY</small></div></div>`],
+    <div class="map-tag" data-part="location"><i data-component="Location dot"></i><div><strong data-component="City name">Brooklyn</strong><small data-component="Location subtitle">New York, NY</small></div></div>`],
   ['calendar', 'Calendar', `
-    <div class="calendar-date" data-part="date"><strong>12</strong><span>Tuesday<br><small>May 2026</small></span></div>
-    <div class="calendar-events" data-part="events"><div><time>10:00</time> Design sync</div><div><time>14:30</time> Coffee with Sam</div></div>`],
+    <div class="calendar-date" data-part="date"><strong data-component="Day of month">12</strong><span data-component="Weekday and month">Tuesday<br><small data-component="Month and year">May 2026</small></span></div>
+    <div class="calendar-events widget-list" data-part="events"><div data-component="Event row"><time data-component="Event time">10:00</time> Design sync</div><div data-component="Event row"><time data-component="Event time">14:30</time> Coffee with Sam</div></div>`],
   ['music', 'Music', `
-    <div class="track" data-part="track"><div class="album" aria-hidden="true"></div><div><strong>Still Life</strong><small>Late Night Tapes</small></div><div class="equalizer" aria-hidden="true">${bars([42,92,60,100,51])}</div></div>
-    <div class="progress" data-part="progress"><i></i></div><div class="widget-bottom"><span>1:28</span><span>3:46</span></div>`],
+    <div class="track" data-part="track"><div class="album" data-component="Album art" aria-hidden="true"></div><div><strong data-component="Track title">Still Life</strong><small data-component="Album title">Late Night Tapes</small></div><div class="equalizer" data-component="Equalizer" aria-hidden="true">${bars([42,92,60,100,51], 'Equalizer bar')}</div></div>
+    <div class="progress" data-part="progress"><i data-component="Playback progress fill"></i></div><div class="widget-bottom" data-part="playback times"><span data-component="Elapsed time">1:28</span><span data-component="Track duration">3:46</span></div>`],
   ['focus', 'Focus', `
-    <div class="focus-face" data-part="timer"><strong>25:00</strong><small>Focus session</small></div>`],
+    <div class="focus-face" data-part="timer"><strong data-component="Timer value">25:00</strong><small data-component="Session label">Focus session</small></div>`],
   ['activity', 'Activity', `
-    <div class="metric" data-part="steps"><strong>6,482</strong><small>steps today</small></div>
-    <div class="bar-chart" data-part="weekly chart" aria-label="Seven days of steps" role="img">${bars([30,58,44,77,54,100,80])}</div>`],
+    <div class="metric" data-part="steps"><strong data-component="Step count">6,482</strong><small data-component="Step count caption">steps today</small></div>
+    <div class="bar-chart" data-part="weekly chart" aria-label="Seven days of steps" role="img">${bars([30,58,44,77,54,100,80], 'Step chart bar')}</div>`],
   ['notes', 'Notes', `
-    <div class="note" data-part="note"><strong>Little things</strong><p>Pick up film.<br>Find a good peach.<br>Call Mom on the walk home.</p></div>`],
+    <div class="note" data-part="note"><strong data-component="Note title">Little things</strong><ul class="widget-list" data-component="Note list"><li data-component="Note item">Pick up film.</li><li data-component="Note item">Find a good peach.</li><li data-component="Note item">Call Mom on the walk home.</li></ul></div>`],
   ['clock', 'World Clock', `
-    <div class="metric" data-part="time"><strong>10:42</strong><small>New York</small></div>
-    <div class="widget-bottom"><span>London</span><span>15:42</span></div><div class="widget-bottom"><span>Tokyo</span><span>23:42</span></div>`],
+    <div class="metric" data-part="time"><strong data-component="Time value">10:42</strong><small data-component="City label">New York</small></div>
+    <div class="widget-list clock-list" data-part="other cities">
+      <div class="widget-bottom" data-part="city row"><span data-component="City label">London</span><span data-component="Time value">15:42</span></div>
+      <div class="widget-bottom" data-part="city row"><span data-component="City label">Tokyo</span><span data-component="Time value">23:42</span></div>
+    </div>`],
   ['photos', 'Photos', `
-    <div class="photo-caption" data-part="photo caption"><strong>After the rain</strong><small>Dolomites, Italy</small></div>`],
+    <div class="photo-caption" data-part="photo caption"><strong data-component="Photo title">After the rain</strong><small data-component="Photo location">Dolomites, Italy</small></div>`],
   ['transit', 'Transit', `
-    <div class="transit-line" data-part="arrival"><b>G</b><div><strong>Church Av</strong><small>Metropolitan Av</small></div><span>4 min</span></div>
-    <div class="transit-line" data-part="arrival"><b>L</b><div><strong>8 Av</strong><small>Lorimer St</small></div><span>7 min</span></div>`],
+    <div class="widget-list transit-list">
+      <div class="transit-line" data-part="arrival"><b data-component="Route badge">G</b><div><strong data-component="Station name">Church Av</strong><small data-component="Station subtitle">Metropolitan Av</small></div><span data-component="Arrival countdown">4 min</span></div>
+      <div class="transit-line" data-part="arrival"><b data-component="Route badge">L</b><div><strong data-component="Station name">8 Av</strong><small data-component="Station subtitle">Lorimer St</small></div><span data-component="Arrival countdown">7 min</span></div>
+    </div>`],
   ['tasks', 'To-do', `
-    <ul class="checklist">${checklist(['Book dentist', 'Water the plants', 'Return library book'], 1)}</ul>`],
+    <ul class="checklist widget-list" data-part="checklist">${checklist(['Book dentist', 'Water the plants', 'Return library book'], 1, 'Task')}</ul>`],
   ['sleep', 'Sleep', `
-    <div class="metric" data-part="duration"><strong>7h 42m</strong><small>last night</small></div>
-    ${line('sleep', 'Sleep stages across the night')}`],
+    <div class="metric" data-part="duration"><strong data-component="Duration value">7h 42m</strong><small data-component="Duration caption">last night</small></div>
+    ${line('sleep', 'Sleep stages', 'Sleep stages across the night')}`],
   ['water', 'Hydration', `
-    <div class="metric" data-part="intake"><strong>1.4</strong><small>of 2 L</small></div>
-    <div class="water-cups" data-part="progress">${'<i></i>'.repeat(7)}</div>`],
+    <div class="metric" data-part="intake"><strong data-component="Intake value">1.4</strong><small data-component="Intake goal">of 2 L</small></div>
+    <div class="water-cups" data-part="progress">${Array.from({ length: 7 }, (_, index) => `<i data-component="Cup ${index + 1}"></i>`).join('')}</div>`],
   ['reading', 'Reading', `
-    <div class="track" data-part="book"><div class="book" aria-hidden="true">✿</div><div><strong>The Creative Act</strong><small>Rick Rubin</small></div></div>
-    <div class="progress" data-part="progress"><i></i></div><div class="widget-bottom"><span>Page 126 of 432</span></div>`],
+    <div class="track" data-part="book"><div class="book" data-component="Book cover" aria-hidden="true">✿</div><div><strong data-component="Book title">The Creative Act</strong><small data-component="Author name">Rick Rubin</small></div></div>
+    <div class="progress" data-part="progress"><i data-component="Reading progress fill"></i></div><div class="widget-bottom" data-part="page count"><span data-component="Current page and total">Page 126 of 432</span></div>`],
   ['grocery', 'Groceries', `
-    <ul class="checklist">${checklist(['Oat milk', 'Blood oranges', 'Sourdough'], 0)}</ul>`],
+    <ul class="checklist widget-list" data-part="checklist">${checklist(['Oat milk', 'Blood oranges', 'Sourdough'], 0, 'Grocery item')}</ul>`],
   ['air', 'Air Quality', `
-    <div class="metric" data-part="air quality index"><strong>28</strong><small>US AQI · Good</small></div>
-    <div class="air-scale" data-part="scale"><i></i></div>`],
+    <div class="metric" data-part="air quality index"><strong data-component="AQI value">28</strong><small data-component="AQI category">US AQI · Good</small></div>
+    <div class="air-scale" data-part="scale"><i data-component="AQI scale marker"></i></div>`],
   ['sunset', 'Sun & Moon', `
-    <div class="solar-orbit" data-part="sun path" aria-hidden="true"><i></i></div>
-    <div class="widget-bottom" data-part="sun times"><span>↑ 5:41 AM</span><span>↓ 8:04 PM</span></div>`],
+    <div class="solar-orbit" data-part="sun path" aria-hidden="true"><i data-component="Sun position marker"></i></div>
+    <div class="widget-bottom" data-part="sun times"><span data-component="Sunrise time">↑ 5:41 AM</span><span data-component="Sunset time">↓ 8:04 PM</span></div>`],
   ['spending', 'Spending', `
-    <div class="metric" data-part="weekly total"><strong>$86.40</strong><small>this week</small></div>
-    ${line('spending', 'Weekly spending trend')}`],
+    <div class="metric" data-part="weekly total"><strong data-component="Spending amount">$86.40</strong><small data-component="Spending period">this week</small></div>
+    ${line('spending', 'Spending trend', 'Weekly spending trend')}`],
   ['plants', 'Plants', `
-    <div class="transit-line" data-part="plant"><b>✿</b><div><strong>Pilea</strong><small>Kitchen</small></div><span>Today</span></div>
-    <div class="transit-line" data-part="plant"><b>❋</b><div><strong>Snake plant</strong><small>Living room</small></div><span>Fri</span></div>`],
+    <div class="widget-list transit-list">
+      <div class="transit-line" data-part="plant"><b data-component="Plant icon">✿</b><div><strong data-component="Plant name">Pilea</strong><small data-component="Plant location">Kitchen</small></div><span data-component="Watering schedule">Today</span></div>
+      <div class="transit-line" data-part="plant"><b data-component="Plant icon">❋</b><div><strong data-component="Plant name">Snake plant</strong><small data-component="Plant location">Living room</small></div><span data-component="Watering schedule">Fri</span></div>
+    </div>`],
   ['cook', 'Dinner', `
-    <div class="note" data-part="recipe"><strong>Lemony orzo</strong><p>Asparagus, feta & fresh dill.</p></div>
-    <div class="widget-bottom" data-part="prep time"><span>25 min</span><span>Serves 2</span></div>`],
+    <div class="note" data-part="recipe"><strong data-component="Recipe name">Lemony orzo</strong><p data-component="Ingredient summary">Asparagus, feta & fresh dill.</p></div>
+    <div class="widget-bottom" data-part="prep time"><span data-component="Prep duration">25 min</span><span data-component="Serving count">Serves 2</span></div>`],
 ];
 
-export function renderWidgets() {
-  const board = document.querySelector('#widgets');
-  board.innerHTML = widgets.map(([id, title, markup]) => `
-    <article class="widget ${id}" data-widget="${id}" data-title="${title}" aria-labelledby="title-${id}">
-      <h2 id="title-${id}" data-part="heading"><canvas class="widget-icon" data-widget-icon="${id}" width="96" height="96" aria-hidden="true"></canvas>${title}</h2>
-      ${markup}
-    </article>`).join('');
+function widgetCard({ id, title, contents, icon = id, className = id }, tone) {
+  const issues = demoIssues[id];
+  const outline = issues?.split(' ').includes('icon-outline');
+  return `<article class="widget ${className}" data-widget="${id}" data-title="${title}" data-tone="${tone}"${issues ? ` data-demo-issue="${issues}"` : ''} aria-labelledby="title-${id}">
+    <h2 id="title-${id}" data-part="heading">
+      <canvas class="widget-icon" data-widget-icon="${icon}"${outline ? ' data-icon-style="outline"' : ''} width="96" height="96" aria-hidden="true"></canvas>
+      <span data-component="Title text">${title}</span>
+    </h2>
+    ${contents}
+  </article>`;
+}
+
+// Keep positions and colors stable while fixing individual widgets between refreshes.
+function shuffle(values, seed) {
+  const result = [...values];
+  for (let index = result.length - 1; index > 0; index--) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    const swap = Math.floor(seed / 4294967296 * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+
+export function renderWidgets(board) {
+  const starter = widgets.map(([id, title, contents]) => ({ id, title, contents }));
+  const cards = shuffle([...starter, ...everydayCards()], 5821);
+  const cardTones = shuffle(cards.map((_, index) => tones[index % tones.length]), 8137);
+  board.innerHTML = cards.map((card, index) => widgetCard(card, cardTones[index])).join('');
   drawWidgetIcons(board);
+  return cards.length;
 }
 
 export function drawCharts() {

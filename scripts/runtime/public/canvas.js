@@ -22,7 +22,7 @@ export function isCanvasNavigating() {
   return performance.now() < navigationUntil;
 }
 
-renderWidgets();
+const widgetCount = renderWidgets(board);
 drawMap(document.querySelector('#street-map'));
 drawCharts();
 
@@ -48,16 +48,18 @@ function update() {
 function resetView() {
   markNavigation();
   touched = false;
-  camera.zoom = clamp((viewport.clientWidth - 64) / world.offsetWidth, .68, 1);
-  camera.x = Math.max(19, (viewport.clientWidth - world.offsetWidth * camera.zoom) / 2);
-  camera.y = viewport.clientHeight < 530 ? 27 : 39;
+  const width = viewport.clientWidth;
+  const startingArea = world.offsetWidth / 2;
+  camera.zoom = clamp((width - 64) / startingArea, .48, 1);
+  camera.x = Math.max(19, (width - startingArea * camera.zoom) / 2);
+  camera.y = viewport.clientHeight < 530 ? 20 : 32;
   update();
 }
 
 function changeZoom(factor, x, y) {
   markNavigation();
   touched = true;
-  const zoom = clamp(camera.zoom * factor, .34, 2.5);
+  const zoom = clamp(camera.zoom * factor, .24, 2.5);
   const ratio = zoom / camera.zoom;
   camera.x = x - (x - camera.x) * ratio;
   camera.y = y - (y - camera.y) * ratio;
@@ -151,6 +153,6 @@ export function canvasState() {
   return {
     camera: { ...camera },
     viewport: { width: viewport.clientWidth, height: viewport.clientHeight, top: viewport.offsetTop, devicePixelRatio },
-    layout: { width: world.offsetWidth, height: world.offsetHeight, columns, widgets: board.childElementCount },
+    layout: { width: world.offsetWidth, height: world.offsetHeight, columns, widgets: widgetCount },
   };
 }

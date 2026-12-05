@@ -29,14 +29,29 @@ function updateWords(line, animate) {
 
 export function showTranscript(label, detail = '', duration = 0) {
   clearTimeout(timer);
+  caption.removeAttribute('data-loading');
+  caption.removeAttribute('data-no-speech');
   caption.hidden = false;
   const line = detail || label;
   if (captionText.title !== line) updateWords(line, Boolean(detail && caption.hasAttribute('data-recording')));
   if (duration) timer = setTimeout(hideTranscript, duration);
 }
 
+export function showLoadingTranscript(label) {
+  if (!caption.hidden && caption.hasAttribute('data-loading') && captionText.title === label) return;
+  showTranscript(label);
+  caption.setAttribute('data-loading', '');
+}
+
+export function showNoSpeech() {
+  showTranscript('No speech detected', '', 5000);
+  caption.setAttribute('data-no-speech', '');
+}
+
 export function hideTranscript() {
   clearTimeout(timer);
   caption.hidden = true;
+  caption.removeAttribute('data-loading');
+  caption.removeAttribute('data-no-speech');
   setTranscriptRecording(false);
 }

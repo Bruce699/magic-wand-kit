@@ -41,11 +41,17 @@ function isFeedbackReport(report) {
   const validCandidates = candidates => Array.isArray(candidates) && candidates.every(pair =>
     Array.isArray(pair) && pair.length === 2 && validTargetId(pair[0]) &&
     Number.isFinite(pair[1]) && pair[1] >= 0);
+  const validSpacing = spacing => spacing === undefined || (
+    Array.isArray(spacing?.targets) && spacing.targets.length === 2 && spacing.targets.every(validTargetId) &&
+    spacing.targets[0] !== spacing.targets[1] && ['vertical', 'horizontal'].includes(spacing.axis) &&
+    Number.isFinite(spacing.gapPx) && spacing.gapPx > 0 && spacing.gapPx <= 1e6);
+  const validMatch = match => validTiming(match) && validCandidates(match.candidates) &&
+    (match.details === undefined || validCandidates(match.details)) && validSpacing(match.spacing);
   if (report.ink !== undefined && (!Array.isArray(report.ink) || report.ink.length > 96 ||
       !report.ink.every(stroke => isInkStroke(stroke, validTargetId)))) return false;
-  return report.segments.every(segment => validTiming(segment) && validCandidates(segment.candidates) &&
+  return report.segments.every(segment => validMatch(segment) &&
     (segment.references === undefined || (Array.isArray(segment.references) &&
-      segment.references.every(reference => validTiming(reference) && validCandidates(reference.candidates)))) &&
+      segment.references.every(validMatch))) &&
     (segment.sequence === undefined || (Array.isArray(segment.sequence) && segment.sequence.every(visit =>
       Array.isArray(visit) && visit.length === 3 && validTargetId(visit[0]) &&
       Number.isFinite(visit[1]) && visit[1] >= 0 && Number.isFinite(visit[2]) && visit[2] >= visit[1]))));
@@ -76,17 +82,25 @@ function seconds(value) {
   return `${(value / 1000).toFixed(2)}s`;
 }
 
-function targetName(target, id) {
+function targetName(target, id, showValue = true) {
   if (target?.kind !== 'widget' && target?.kind !== 'element') return '';
-  const labels = [cleanText(target.title).slice(0, 64), cleanText(target.part).slice(0, 46)]
-    .filter(Boolean);
-  const leaf = cleanText(target.leafLabel).slice(0, 54);
-  if (leaf && !labels.some(label => label.toLowerCase() === leaf.toLowerCase())) labels.push(leaf);
-  return `${labels.join(' · ') || target.kind} [T${id}]`;
+  const labels = [];
+  const add = label => {
+    if (label && !labels.some(existing => existing.toLowerCase() === label.toLowerCase())) labels.push(label);
+  };
+  const detail = cleanText(target.detail);
+  const parent = cleanText(target.containerLabel) || cleanText(target.part);
+  if (target.kind === 'element') add(parent.slice(0, 46));
+  add(cleanText(target.title).slice(0, 64));
+  if (target.kind === 'widget' && (!detail || parent !== 'card')) add(parent.slice(0, 46));
+  add((detail || cleanText(target.leafLabel)).slice(0, 54));
+  const value = showValue ? cleanText(target.leafText).slice(0, 54) : '';
+  const printedValue = value && !labels.some(label => label.toLowerCase() === value.toLowerCase()) ? ` (“${value}”)` : '';
+  return `${labels.join(' · ') || target.kind}${printedValue} [T${id}]`;
 }
 
-function candidateNames(targets, candidates) {
-  return items(candidates).slice(0, 3).flatMap(pair => {
+function candidateNames(targets, candidates, limit = 3) {
+  return items(candidates).slice(0, limit).flatMap(pair => {
     if (!Array.isArray(pair)) return [];
     const [id, ms] = pair;
     const label = targetName(targets[id], id);
@@ -94,17 +108,33 @@ function candidateNames(targets, candidates) {
   }).join('; ');
 }
 
+function spacingName(spacing, targets) {
+  const [first, second] = items(spacing?.targets).map(id => targetName(targets[id], id));
+  if (!first || !second) return '';
+  const axis = spacing.axis === 'horizontal' ? 'horizontally' : 'vertically';
+  const gap = Math.round(spacing.gapPx * 10) / 10;
+  return `Gap between ${first} and ${second} (~${gap} px ${axis})`;
+}
+
+function innerHits(match, targets) {
+  const shown = new Set(items(match.candidates).slice(0, 3).map(pair => pair?.[0]));
+  return candidateNames(targets, items(match.details).filter(pair => !shown.has(pair?.[0])), 2);
+}
+
 function referenceLine(reference, targets) {
   if (!Number.isFinite(reference?.start)) return '';
-  const match = candidateNames(targets, reference.candidates);
+  const spacing = spacingName(reference.spacing, targets);
+  const match = spacing || candidateNames(targets, reference.candidates);
+  const detail = spacing ? '' : innerHits(reference, targets);
   const marked = reference.ambiguous ? ' (ambiguous)' : '';
-  if (!match && !marked) return '';
+  if (!match && !detail && !marked) return '';
   const point = reference.point;
-  const position = !reference.ambiguous && Array.isArray(point) && point.length === 2 &&
+  const position = !spacing && !reference.ambiguous && Array.isArray(point) && point.length === 2 &&
     point.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
     ? ` · best hit ${Math.round(point[0] * 100)}% from left, ${Math.round(point[1] * 100)}% from top`
     : '';
-  return `  ${seconds(reference.start)} “${cleanText(reference.text).slice(0, 72)}” → ${match || 'target unclear'}${position}${marked}`;
+  const supplemental = match && detail ? ` · Inside: ${detail}` : '';
+  return `  ${seconds(reference.start)} “${cleanText(reference.text).slice(0, 72)}” → ${match || detail || 'target unclear'}${position}${supplemental}${marked}`;
 }
 
 function targetChanges(visits, targets) {
@@ -112,7 +142,7 @@ function targetChanges(visits, targets) {
   let previousId;
   for (const visit of items(visits)) {
     if (!Array.isArray(visit) || !Number.isFinite(visit[1]) || visit[0] === previousId) continue;
-    const name = targetName(targets[visit[0]], visit[0]);
+    const name = targetName(targets[visit[0]], visit[0], false);
     if (!name) continue;
     changes.push(`${seconds(visit[1])} ${name}`);
     if (changes.length === 4) break;
@@ -127,14 +157,21 @@ function timedLines(report) {
     const text = cleanText(segment?.text);
     if (!text) return [];
     const stamp = Number.isFinite(segment.start) ? `${seconds(segment.start)} ` : '';
-    const matches = items(segment.references).slice().sort((a, b) => (a?.start ?? 0) - (b?.start ?? 0))
+    const references = items(segment.references);
+    const matches = references.slice().sort((a, b) => (a?.start ?? 0) - (b?.start ?? 0))
       .map(reference => referenceLine(reference, targets)).filter(Boolean);
+    const spacing = spacingName(segment.spacing, targets);
+    if (spacing && !references.some(reference => spacingName(reference.spacing, targets) === spacing)) {
+      matches.unshift(`  ${spacing}`);
+    }
 
     if (!matches.length) {
       const candidates = candidateNames(targets, segment.candidates);
       if (candidates) matches.push(`  Pointing: ${candidates}`);
+      const detail = innerHits(segment, targets);
+      if (detail) matches.push(`  Inside: ${detail}`);
     }
-    if (segment.ambiguous || !items(segment.references).length) {
+    if (segment.ambiguous || (!references.length && !spacing)) {
       const changes = targetChanges(segment.sequence, targets);
       if (changes) matches.push(`  Target changes: ${changes}`);
     }

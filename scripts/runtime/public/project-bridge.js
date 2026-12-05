@@ -5,6 +5,19 @@
 
   const editSelector = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[role="spinbutton"]';
   const interactiveSelector = 'button,a,[role="button"],[role="link"],label,summary,input,textarea,select';
+  const groupSelector = 'article,aside,dialog,fieldset,figure,li,main,nav,section,[role="article"],[role="dialog"],[role="group"],[role="listitem"],[role="region"]';
+  const headingSelector = 'h1,h2,h3,h4,h5,h6,[role="heading"],legend,figcaption';
+  const groupHeadingSelector = `:scope > :is(${headingSelector}),:scope > header > :is(${headingSelector})`;
+  const elementTypes = new Map(Object.entries({
+    a: 'link', button: 'button', code: 'code', em: 'emphasized text', img: 'image', input: 'input',
+    label: 'label', legend: 'legend', li: 'list item', meter: 'meter', p: 'paragraph', progress: 'progress bar',
+    select: 'select', small: 'secondary text', strong: 'emphasized text', summary: 'summary', svg: 'graphic',
+    td: 'table cell', text: 'text', textarea: 'text area', th: 'table header', time: 'time', tspan: 'text',
+  }));
+  const roleTypes = new Map(Object.entries({
+    columnheader: 'column header', img: 'image', listitem: 'list item', menuitem: 'menu item',
+    progressbar: 'progress bar', rowheader: 'row header', tabpanel: 'tab panel',
+  }));
   const postToPort = Function.call.bind(MessagePort.prototype.postMessage);
   let channel;
   let position;
@@ -71,8 +84,58 @@
     return tidy(element.getAttribute('aria-label') || element.getAttribute('title') || element.getAttribute('alt'), limit);
   }
 
-  function leafRegion(element, x, y) {
-    const { left, top, width, height } = element.getBoundingClientRect();
+  function accessibleLabel(element) {
+    const references = tidy(element.getAttribute('aria-labelledby'), 512);
+    if (references) {
+      const root = element.getRootNode();
+      const name = references.split(' ', 8).map(id => {
+        const source = root.getElementById?.(id);
+        if (!source || containsEditable(source)) return '';
+        return label(source, 96) || tidy(source.innerText, 96);
+      }).filter(Boolean).join(' ');
+      if (name) return name.slice(0, 96);
+    }
+    return label(element, 96);
+  }
+
+  function elementType(element) {
+    if (!element) return '';
+    const role = tidy(element.getAttribute('role'), 32).split(' ')[0];
+    if (role && role !== 'none' && role !== 'presentation') return roleTypes.get(role) || role;
+    return /^h[1-6]$/.test(element.localName) ? 'heading' : elementTypes.get(element.localName) || '';
+  }
+
+  function containerName(hit) {
+    for (let element = composedParent(hit.ownerSVGElement || hit);
+      element && element !== document.body && element !== document.documentElement;
+      element = composedParent(element)) {
+      if ((element.hasAttribute('aria-label') || element.hasAttribute('aria-labelledby')) && !containsEditable(element)) {
+        const name = accessibleLabel(element);
+        if (name) return name;
+      }
+      if (element.matches(groupSelector)) {
+        const heading = element.querySelector(groupHeadingSelector);
+        if (heading && heading !== hit && !containsEditable(heading)) {
+          const name = accessibleLabel(heading) || tidy(heading.innerText, 96);
+          if (name) return name;
+        }
+      }
+    }
+    return '';
+  }
+
+  function leafSpacing(hit, bounds) {
+    const parent = composedParent(hit);
+    if (!parent || parent === document.body || parent === document.documentElement || hit.ownerSVGElement) return {};
+    const { left, top, width, height } = parent.getBoundingClientRect();
+    if (width <= 0 || height <= 0 || bounds.width <= 0 || bounds.height <= 0) return {};
+    return {
+      spacingGroup: elementPath(parent),
+      leafBox: { x: bounds.left - left, y: bounds.top - top, width: bounds.width, height: bounds.height },
+    };
+  }
+
+  function leafRegion({ left, top, width, height }, x, y) {
     if (width <= 0 || height <= 0) return undefined;
     const relative = (offset, length) => Math.max(0, Math.min(1, offset / length));
     return [relative(x - left, width), relative(y - top, height)];
@@ -90,19 +153,38 @@
     };
   }
 
-  function describeTarget(hit, page) {
+  function describeTarget(hit, page, bounds) {
     const element = closestComposed(hit, interactiveSelector) || hit;
     if (!element || element === document.body || element === document.documentElement) return undefined;
     const privateLeaf = containsEditable(hit);
     const privateElement = privateLeaf || containsEditable(element);
+    const component = privateLeaf ? '' : tidy(hit.getAttribute('data-component'), 96);
+    const name = privateLeaf ? '' : accessibleLabel(hit);
+    const visible = privateLeaf ? '' : tidy(
+      hit.innerText ?? (['text', 'tspan'].includes(hit.localName) ? hit.textContent : ''), 96,
+    );
+    const type = privateLeaf ? '' : elementType(hit);
+    const leafText = !hit.childElementCount || type || component ? visible : '';
+    const svg = hit.ownerSVGElement;
+    const detail = privateLeaf ? '' : component || name || type ||
+      (svg && (!containsEditable(svg) && accessibleLabel(svg) || 'graphic')) ||
+      (hit.localName === 'span' && elementType(composedParent(hit))) || (leafText ? 'text' : '');
+    const containerLabel = privateElement ? '' : containerName(hit);
+    const elementName = privateElement ? '' : element === hit ? name : accessibleLabel(element);
+    const title = privateElement ? elementTypes.get(element.localName) || 'element' :
+      elementName || elementType(element) || (detail ? '' : 'element');
     return {
       kind: 'element',
-      title: (!privateElement && label(element, 96)) || element.localName,
+      title,
       path: elementPath(element),
       text: privateElement ? '' : tidy(element.innerText, 200),
       page,
       leafPath: elementPath(hit),
-      leafLabel: privateLeaf ? '' : label(hit, 96) || tidy(hit.innerText, 96),
+      leafLabel: name || visible,
+      ...(detail && { detail }),
+      ...(leafText && { leafText }),
+      ...(containerLabel && { containerLabel }),
+      ...(!privateElement && detail && leafSpacing(hit, bounds)),
     };
   }
 
@@ -119,9 +201,10 @@
     const hit = findLeaf(x, y);
     const state = frameState();
     const message = { type: 'pointer', x, y, motion, frame: state };
-    const target = describeTarget(hit, state.page);
+    const bounds = hit?.getBoundingClientRect();
+    const target = describeTarget(hit, state.page, bounds);
     if (target) {
-      message.local = leafRegion(hit, x, y);
+      message.local = leafRegion(bounds, x, y);
       message.target = target;
     }
     postToPort(channel, message);
@@ -141,9 +224,10 @@
       const hit = findLeaf(x, y);
       if (!hit || seen.has(hit)) return;
       seen.add(hit);
-      const { x: left, y: top, width, height } = hit.getBoundingClientRect();
+      const bounds = hit.getBoundingClientRect();
+      const { left, top, width, height } = bounds;
       if (width <= 0 || height <= 0) return;
-      const target = describeTarget(hit, page);
+      const target = describeTarget(hit, page, bounds);
       if (target) candidates.push({ target, bounds: [left, top, width, height] });
     }
     probe((left + right) / 2, (top + bottom) / 2);

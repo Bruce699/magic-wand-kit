@@ -38,6 +38,14 @@ function updateFrame(state) {
   scrollContainer = path && scroll ? { path, scroll } : undefined;
 }
 
+function spacingBox(box) {
+  if (!box || typeof box !== 'object') return undefined;
+  const { x, y, width, height } = box;
+  if (![x, y, width, height].every(value => Number.isFinite(value) && Math.abs(value) <= 1e6) ||
+      width <= 0 || height <= 0) return undefined;
+  return { x, y, width, height };
+}
+
 function projectTarget(data) {
   if (data?.kind !== 'element') return undefined;
   const reportedPage = string(data.page, 280);
@@ -45,6 +53,11 @@ function projectTarget(data) {
   const path = string(data.path, 400);
   const leafPath = string(data.leafPath, 400) || path;
   if (!path) return undefined;
+  const detail = string(data.detail, 96);
+  const leafText = string(data.leafText, 96);
+  const containerLabel = string(data.containerLabel, 96);
+  const spacingGroup = string(data.spacingGroup, 400);
+  const leafBox = spacingBox(data.leafBox);
   return {
     key: `project|${page}|${path}|${leafPath}`,
     kind: 'element',
@@ -54,6 +67,10 @@ function projectTarget(data) {
     page,
     leafPath,
     leafLabel: string(data.leafLabel, 96),
+    ...(detail && { detail }),
+    ...(leafText && { leafText }),
+    ...(containerLabel && { containerLabel }),
+    ...(spacingGroup && leafBox && { spacingGroup, leafBox }),
   };
 }
 

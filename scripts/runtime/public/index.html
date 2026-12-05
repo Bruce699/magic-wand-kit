@@ -12,17 +12,16 @@
 </head>
 <body>
   <main id="viewport" aria-label="Everyday canvas" tabindex="0">
-    <div id="grid"></div>
-    <section id="world" aria-labelledby="canvas-title">
-      <div class="world-header">
-        <h1 id="canvas-title">Everyday<span>.</span></h1>
-        <p>20 widgets <span>·</span> Demo data</p>
-      </div>
+    <div id="grid" aria-hidden="true"></div>
+    <div id="world">
       <div id="widgets"></div>
-    </section>
+    </div>
   </main>
 
   <canvas id="laser" aria-hidden="true"></canvas>
+  <button id="wand-record" class="wand-record" type="button" aria-label="Record" aria-pressed="false" title="Start recording (R)">
+    <span class="wand-record-icon" aria-hidden="true"></span>
+  </button>
   <div id="caption" class="caption" hidden>
     <span class="caption-dot" aria-hidden="true"></span>
     <span id="caption-text" role="status"></span>

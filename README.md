@@ -4,9 +4,13 @@ Point or draw on a local web project while you speak. When you finish recording,
 
 ## Install
 
-Place this repository in `~/.codex/skills/magic-wand-kit`, or in the `skills` directory under your configured `CODEX_HOME`. From a local Codex project chat, ask **“Use `$magic-wand-kit` on this project.”** The skill opens a local browser overlay, or the standalone canvas if the project has no web preview.
+Paste this into the local Codex chat where you are working on your project.
 
-With the preview or standalone canvas focused, press **R**, point and speak, then press **R** again to stop and send. The floating pill shows your words, and the laser cursor leaves a short, fading trail. Hold the trackpad click or primary mouse button and drag to draw. After release, ink stays solid for 1.5 seconds, then fades over 0.8 seconds. Press again while ink is visible to restore the whole group to full opacity. The countdown restarts on release. You can send a drawing on its own. Codex processes queued recordings when the chat is idle.
+> Apply Magic Wand Kit to this project and connect it to this chat. Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md
+
+If the skill is already installed, ask **“Use `$magic-wand-kit` on this project.”** The skill wraps the local preview or opens a standalone canvas.
+
+Click the top record button or press **R** with the preview focused, then point and speak. Click again or press **R** to stop and send. The floating pill shows your words, and the laser cursor leaves a short, fading trail. Hold the trackpad click or primary mouse button and drag to draw. After release, ink stays solid for 1.5 seconds, then fades over 0.8 seconds. Press again while ink is visible to restore the whole group to full opacity. The countdown restarts on release. You can send a drawing on its own. Codex processes queued recordings when the chat is idle.
 
 On the running Magic Wand server, open `/laser-playground.html` to tune the laser or `/pill-playground.html` to replay and tune the transcript pill. Both use the kit's renderers and save their controls in your browser. The bundled [DialKit license](scripts/runtime/public/dialkit-LICENSE.txt) covers the playground controls.
 

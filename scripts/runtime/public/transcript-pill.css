@@ -1,30 +1,39 @@
-.caption {
+:root {
+  --caption-line-height: 1.35;
+  --wand-record-size: calc(2px + 2 * var(--caption-padding-y, 8px) + var(--caption-line-height) * var(--caption-font, 13px));
+}
+.caption,
+.wand-record {
   --caption-dot-tint: var(--caption-dot-color, #b3001f);
   --caption-surface: #17171b;
   --caption-rim-top: #45454d;
   --caption-rim-bottom: #2a2a30;
   --caption-final-text: #faf9fc;
   position: fixed;
-  z-index: 20001;
   top: var(--caption-top, 16px);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: max-content;
-  max-width: min(var(--caption-width, 660px), calc(100vw - 24px));
   box-sizing: border-box;
-  pointer-events: none;
-  padding: var(--caption-padding-y, 8px) var(--caption-padding-x, 14px);
   border: 1px solid transparent;
-  border-radius: var(--caption-radius, 999px);
   background: color-mix(in srgb, var(--caption-surface) var(--caption-opacity, 90%), transparent);
   -webkit-backdrop-filter: blur(var(--caption-blur, 16px));
   backdrop-filter: blur(var(--caption-blur, 16px));
   box-shadow: 0 8px 24px rgb(0 0 0 / .26);
 }
-.caption::before {
+.caption {
+  --caption-loading-text: #c0bdc8;
+  z-index: 20001;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  max-width: min(var(--caption-width, 660px), calc(100vw - 24px));
+  pointer-events: none;
+  padding: var(--caption-padding-y, 8px) var(--caption-padding-x, 14px);
+  border-radius: var(--caption-radius, 999px);
+}
+.caption::before,
+.wand-record::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -33,12 +42,53 @@
   background: linear-gradient(180deg, var(--caption-rim-top), var(--caption-rim-bottom));
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
+  pointer-events: none;
 }
-[data-caption-theme="light"] .caption {
+[data-caption-theme="light"] :is(.caption, .wand-record) {
   --caption-surface: #f6f5f8;
   --caption-rim-top: #d3d0da;
   --caption-rim-bottom: #bdb9c6;
   --caption-final-text: #17151a;
+}
+[data-caption-theme="light"] .caption {
+  --caption-loading-text: #58545f;
+}
+.wand-record {
+  appearance: none;
+  z-index: 20002;
+  display: grid;
+  place-items: center;
+  width: var(--wand-record-size);
+  height: var(--wand-record-size);
+  padding: 0;
+  border-radius: 50%;
+  color: var(--caption-dot-tint);
+  cursor: pointer;
+}
+.wand-record:focus-visible {
+  outline: 2px solid var(--caption-final-text);
+  outline-offset: 2px;
+}
+.wand-record:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.wand-record-icon {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.wand-record[aria-pressed="true"] .wand-record-icon {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.wand-record:not(:disabled):hover .wand-record-icon {
+  filter: brightness(1.3);
+}
+.wand-record + .caption {
+  top: calc(var(--caption-top, 16px) + var(--wand-record-size) + 8px);
 }
 .caption[hidden] { display: none; }
 .caption-dot {
@@ -56,11 +106,36 @@
   min-width: 0;
   color: var(--caption-final-text);
   font-size: var(--caption-font, 13px);
-  line-height: 1.35;
+  line-height: var(--caption-line-height);
   white-space: nowrap;
+}
+.caption[data-loading] #caption-text {
+  color: var(--caption-loading-text);
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .caption[data-loading] #caption-text {
+      background-image: linear-gradient(90deg, var(--caption-loading-text) 41%, var(--caption-final-text) 50%, var(--caption-loading-text) 59%);
+      background-size: 240% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: caption-text-shimmer 1.8s linear infinite;
+    }
+  }
+}
+.caption[data-no-speech] #caption-text {
+  color: #ff818e;
+}
+[data-caption-theme="light"] .caption[data-no-speech] #caption-text {
+  color: #a61935;
 }
 .caption-word-enter {
   animation: caption-word-in var(--caption-enter-duration, 80ms) ease-out both;
+}
+@keyframes caption-text-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
 }
 @keyframes caption-word-in {
   from { opacity: 0; }

@@ -25,8 +25,11 @@ function selectEvidence(report, from, to, includePoints) {
     sequence: rows(segment.sequence).filter(([, start, end]) => inWindow(start, end, from, to)),
   }));
   for (const segment of segments) {
-    const candidates = [...segment.candidates, ...segment.references.flatMap(reference => reference.candidates)];
-    for (const [id] of candidates) ids.add(id);
+    for (const match of [segment, ...segment.references]) {
+      for (const [id] of [...rows(match.candidates), ...rows(match.details)]) ids.add(id);
+      for (const id of rows(match.spacing?.targets)) ids.add(id);
+    }
+    for (const [id] of segment.sequence) ids.add(id);
   }
   const ink = rows(report.ink).filter(stroke => inWindow(stroke.start, stroke.end, from, to))
     .map(({ points, ...stroke }) => {

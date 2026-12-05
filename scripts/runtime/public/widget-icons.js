@@ -1,5 +1,5 @@
 // Filled silhouettes and cutouts use the same 24-unit grid.
-const paths = {
+const filledPaths = {
   weather: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 2h2v3h-2zm0 17h2v3h-2zM2 11h3v2H2zm17 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zm12.1-12.1 2.1-2.1 1.4 1.4-2.1 2.1z',
   map: 'M20 9c0 5-8 13-8 13S4 14 4 9a8 8 0 1 1 16 0Zm-5 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',
   calendar: 'M5 4h2V2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v2h14V8Zm2 4v2h2v-2zm4 0v2h2v-2zm4 0v2h2v-2zm-8 4v2h2v-2zm4 0v2h2v-2z',
@@ -20,14 +20,75 @@ const paths = {
   spending: 'M5 4h13a2 2 0 0 1 2 2v2H5Zm-1 6h16v2h-4a2 2 0 0 0 0 4h4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Zm12 3h5v2h-5Z',
   plants: 'M11 14v-3C6 11 3 8 3 4c4.5 0 7.2 1.5 8.5 4C12.8 4.4 15.5 3 21 3c0 5.3-2.9 8-8 8v3h5l-1.5 7h-9L6 14Z',
   cook: 'M3 16a9 9 0 0 1 8-8.9V5h2v2.1A9 9 0 0 1 21 16ZM2 18h20v2H2Z',
+  home: 'M2 11.3 12 3l10 8.3-1.5 1.7-1.5-1.3V21H5v-9.3L3.5 13ZM10 14v5h4v-5Z',
+  kitchen: 'M3 3h1.6v5h1.6V3H8v5h1.6V3h1.6v5.5a4.1 4.1 0 0 1-3 3.9V21H6v-8.6a4.1 4.1 0 0 1-3-3.9Zm16 0h1v18h-2.2v-7h-3.5v-3.3A8.1 8.1 0 0 1 19 3Z',
+  money: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm-.8 3v1.5c-2 .3-3.4 1.5-3.4 3.2 0 1.9 1.2 2.6 3.7 3.3 1.6.4 2.3.7 2.3 1.4 0 .6-.6 1-1.6 1a5 5 0 0 1-3.3-1.3l-1.3 1.6a6.5 6.5 0 0 0 3.6 1.6V19H13v-1.6c2.1-.3 3.4-1.5 3.4-3.2 0-1.8-1.3-2.7-3.9-3.4-1.6-.4-2.1-.7-2.1-1.3s.5-1 1.5-1c1 0 1.9.4 2.8 1l1.2-1.7A6 6 0 0 0 13 6.5V5Z',
+  travel: 'M20.8 3.2c.9.9.6 2.1-.4 3.1L16 10.6l3.5 8-1.6 1.6-5.4-6.1-3.3 3.3.2 3-1.4 1.4-1.9-3.9-3.9-1.9 1.4-1.4 3 .2 3.3-3.3-6.1-5.4 1.6-1.6 8 3.5 4.3-4.4c1-1 2.2-1.3 3.1-.4Z',
+  work: 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm2 0h4V5h-4Zm-5 6v2h14v-2Z',
+  wellness: 'M12 21S2 15.2 2 9.5A5.5 5.5 0 0 1 12 6.3a5.5 5.5 0 0 1 10 3.2C22 15.2 12 21 12 21ZM11 8v3H8v2h3v3h2v-3h3v-2h-3V8Z',
+  people: 'M8 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8 1a3.6 3.6 0 1 1 0 7.2l-2.1-.5a6 6 0 0 0 .1-6A3.6 3.6 0 0 1 16 4ZM1 20v-2a7 7 0 0 1 14 0v2Zm16 0v-2c0-1.8-.5-3.4-1.4-4.8A6 6 0 0 1 23 19v1Z',
+  leisure: 'M7.3 6h9.4a4.4 4.4 0 0 1 4.3 3.5l1 5.4a3.4 3.4 0 0 1-5.7 3.1l-2-2h-4.6l-2 2A3.4 3.4 0 0 1 2 14.9l1-5.4A4.4 4.4 0 0 1 7.3 6ZM7 9v2H5v1.8h2v2h1.8v-2h2V11h-2V9Zm9.2 1.4a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm2.8 2.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z',
+  outdoors: 'M1.5 20 8 8.5l3 5.2L16 4l6.5 16Zm13-8.8 1.5 1 1.5-1L16 8.4Z',
+  digital: 'M8 2h8a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3ZM7 6v11h10V6Zm5 12.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z',
 };
+
+const outlinePaths = {
+  weather: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2',
+  map: 'M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 1 1 14 0ZM14.5 9a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
+  calendar: 'M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2m-8 3h2',
+  music: 'M9 17V6l11-3v12M9 10l11-3m-11 10c0 1.5-1.6 3-3.5 3-1.7 0-2.5-.9-2.5-2 0-1.5 1.6-2.5 3.5-2.5 1.1 0 1.8.4 2.5 1.5Zm11-2c0 1.5-1.6 3-3.5 3-1.7 0-2.5-.9-2.5-2 0-1.5 1.6-2.5 3.5-2.5 1.1 0 1.8.4 2.5 1.5Z',
+  focus: 'M9 2h6m-3 0v4m6 2 2-2M12 10v4l3 2m5-2a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+  activity: 'M2 12h5l3-7 4 14 3-7h5',
+  notes: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5h8m-8 4h8m-8 4h5',
+  clock: 'M12 6v6l4 2m5-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  photos: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm-2 13 5-5 4 4 3-3 6 5M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  transit: 'M8 3h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 8h14M8 14h1m6 0h1M8 18l-2 3m10-3 2 3',
+  tasks: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 8 3 3 5-6',
+  sleep: 'M20 14A8.5 8.5 0 1 1 10 4a7 7 0 0 0 10 10Z',
+  water: 'M12 3c3 4.6 6.5 8.1 6.5 11.5a6.5 6.5 0 1 1-13 0C5.5 11.1 9 7.6 12 3Zm-3.5 12a3.5 3.5 0 0 0 3.5 3.5',
+  reading: 'M12 6c-2.7-2-5.7-2.5-9-1v14c3.3-1.5 6.3-1 9 1 2.7-2 5.7-2.5 9-1V5c-3.3-1.5-6.3-1-9 1Zm0 0v14',
+  grocery: 'M3 10h18l-2 10H5L3 10Zm4 0 3-6m7 6-3-6m-5 9 1 4m5-4-1 4',
+  air: 'M3 8h11a2 2 0 1 0-2-2m-9 6h15a2 2 0 1 0-2-2M3 16h8a2 2 0 1 1-2 2',
+  sunset: 'M3 16h18M6 20h12M7 16a5 5 0 0 1 10 0M12 4v3M5 8l2 2m12-2-2 2',
+  spending: 'M20 9V7a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14m0-1v3h-4a2 2 0 0 0 0 4h4v2a1 1 0 0 1-1 1H6a3 3 0 0 1-3-3V8m17 5v4',
+  plants: 'M12 14v-3m0 0c-4 0-7-3-8-6 4 0 7 1 8 6Zm0 0c1-5 4-7 8-7-1 4-4 7-8 7ZM6 14h12l-2 7H8l-2-7Z',
+  cook: 'M4 17a8 8 0 0 1 16 0M2 18h20m-17 3h14M12 9V6m-1-2h2',
+  home: 'M3 11l9-8 9 8M5 10v10h14V10m-9 10v-6h4v6',
+  kitchen: 'M4 3v5a3 3 0 0 0 6 0V3M7 3v18m12 0V3a6 6 0 0 0-4 6v4h4',
+  money: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v12m3-9a4 4 0 0 0-3-1c-1.5 0-2.5.7-2.5 1.8 0 2.6 5.5 1.4 5.5 4 0 1.2-1.1 2.2-3 2.2a4.5 4.5 0 0 1-3.5-1.5',
+  travel: 'm9 12-5-5 1.5-1.5 7.5 3L17.5 4c1-1 2.5-1 3-0.5s.5 2-0.5 3L15.5 11l3 7.5L17 20l-5-5-3.5 3.5V21H7l-1.5-2.5L3 17v-1.5h2.5L9 12Z',
+  work: 'M5 7h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm4 0V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18m-9-1v3',
+  wellness: 'M12 20S3 15 3 9.5a5 5 0 0 1 9-3 5 5 0 0 1 9 3C21 15 12 20 12 20Zm0-11v6m-3-3h6',
+  people: 'M11.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20v-1a6 6 0 0 1 12 0v1M16 4a3 3 0 1 1 0 6m1.6 3.4A5 5 0 0 1 22 18.5V20',
+  leisure: 'M8 7h8a4 4 0 0 1 4 3l1 5a3 3 0 0 1-5 2.7L14 16h-4l-2 1.7A3 3 0 0 1 3 15l1-5a4 4 0 0 1 4-3Zm0 3v4m-2-2h4m5.8-.7h.1m2 2h.1',
+  outdoors: 'm2 20 6-10 3 4 5-9 6 15H2Zm11-10 3 2 2.5-1.5M8 5h.1',
+  digital: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 3h12M6 17h12m-6 2h.1',
+};
+
+const cachedPaths = new Map();
 
 export function drawWidgetIcons(root) {
   for (const icon of root.querySelectorAll('[data-widget-icon]')) {
+    const name = icon.dataset.widgetIcon;
+    const outline = icon.dataset.iconStyle === 'outline';
+    const paths = outline ? outlinePaths : filledPaths;
+    if (!Object.hasOwn(paths, name)) continue;
+    const key = outline ? `${name}:outline` : name;
+    if (!cachedPaths.has(key)) cachedPaths.set(key, new Path2D(paths[name]));
+    const path = cachedPaths.get(key);
     const ctx = icon.getContext('2d');
     ctx.setTransform(4, 0, 0, 4, 0, 0);
     ctx.clearRect(0, 0, 24, 24);
-    ctx.fillStyle = getComputedStyle(icon).color;
-    ctx.fill(new Path2D(paths[icon.dataset.widgetIcon]), 'evenodd');
+    const color = getComputedStyle(icon).color;
+    if (outline) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+    } else {
+      ctx.fillStyle = color;
+      ctx.fill(path, 'evenodd');
+    }
   }
 }

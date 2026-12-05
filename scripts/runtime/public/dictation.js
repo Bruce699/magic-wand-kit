@@ -33,7 +33,11 @@ export async function requestJSON(path, { body, timeout = 4000 } = {}) {
     response = await send();
   }
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(data.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -57,7 +61,7 @@ function wordSegments(words, offset, final) {
   return segments;
 }
 
-function makeNativeVoice(entry, { caption, update }) {
+function makeNativeVoice(entry, { caption, loading, update }) {
   let closed = false;
   let timer;
   let resolveDone;
@@ -80,16 +84,18 @@ function makeNativeVoice(entry, { caption, update }) {
       if (closed) return;
       if (state.engine) entry.speechEngine = state.engine;
       if (state.error) {
-        entry.speechError = 'native-dictation';
+        // Older running servers expose the helper's message without its code.
+        const legacyNoSpeech = !state.errorCode && /^Audio was captured from .+, but no speech could be transcribed\./.test(state.error);
+        entry.speechError = state.errorCode === 'no_speech' || legacyNoSpeech ? 'no-speech' : 'native-dictation';
         entry.speechDetail = state.error;
       }
       const offset = Number.isFinite(state.readyAt) ? state.readyAt - entry.startWall : 0;
       entry.segments = new Map(wordSegments(state.words || [], offset, state.state === 'done').map((segment, index) => [index, segment]));
       if (entry.segments.size) update();
-      else if (state.state === 'listening' && !entry.stopping) caption('Listening…');
-      else if (state.state === 'starting' && state.status && !entry.stopping) caption(state.status);
+      else if (state.state === 'listening' && !entry.stopping) loading('Listening…');
+      else if (state.state === 'starting' && state.status && !entry.stopping) loading(state.status);
       if (state.state === 'done') {
-        if (state.error) caption('Dictation unavailable', state.error);
+        if (state.error && entry.speechError !== 'no-speech') caption('Dictation unavailable', state.error);
         finish();
       } else {
         timer = setTimeout(poll, 170);
@@ -98,9 +104,26 @@ function makeNativeVoice(entry, { caption, update }) {
       if (!closed) fail(error);
     }
   };
-  const started = requestJSON('/voice/start', { body: { id: entry.id, locale: navigator.language } })
-    .then(() => { void poll(); return true; })
-    .catch(error => { fail(error); return false; });
+  const started = (async () => {
+    const deadline = performance.now() + 2000;
+    const body = { id: entry.id, locale: navigator.language };
+    while (!entry.stopping) {
+      try {
+        await requestJSON('/voice/start', { body });
+        void poll();
+        return true;
+      } catch (error) {
+        // The previous helper can report completion just before its process exits.
+        if (error.status !== 409 || performance.now() >= deadline) {
+          fail(error);
+          return false;
+        }
+        loading(error.message);
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+    }
+    return false;
+  })();
   return {
     async stop() {
       if (!await started || closed) return;

@@ -3,10 +3,13 @@ import { showLaser, hideLaser, clearLaser, laserPoint, laserInkPoint, finishLase
 import { prepareDictation, requestJSON } from './dictation.js';
 import { buildPointingReport, createPointingTrace, recordPoint, rememberTarget } from './pointing.js';
 import { interpretInk } from './ink-geometry.js';
-import { showTranscript as announce, hideTranscript, setTranscriptRecording } from './transcript-pill.js';
+import {
+  showTranscript as announce, hideTranscript, setTranscriptRecording, showLoadingTranscript, showNoSpeech,
+} from './transcript-pill.js';
 
 const viewport = document.querySelector('#viewport');
 const projectFrame = document.querySelector('#project-preview');
+const recordButton = document.querySelector('#wand-record');
 const sampleInterval = 50;
 const motionSampleInterval = 20;
 const speechDeadline = 3000;
@@ -44,6 +47,8 @@ function describe(point, state, hit = null) {
     const leafBounds = hit === part ? bounds : hit.getBoundingClientRect();
     const card = widget.getBoundingClientRect();
     const { zoom } = state.camera;
+    const detail = hit.dataset.component || (hit.hasAttribute('data-widget-icon') ? 'Icon' : '');
+    const leafText = detail && normalize(hit.getAttribute('aria-label') || hit.innerText || hit.textContent || '').slice(0, 96);
     return {
       local: withinBounds(point, leafBounds),
       target: {
@@ -55,6 +60,8 @@ function describe(point, state, hit = null) {
         path,
         leafPath,
         leafLabel: hit === part ? undefined : hit.getAttribute('aria-label') || hit.id || [...hit.classList].slice(0, 2).join(' ') || hit.localName,
+        ...(detail && { detail }),
+        ...(leafText && { leafText }),
         text: normalize(part.getAttribute('aria-label') || part.innerText || part.textContent || '').slice(0, 240),
         box: { x: (bounds.x - card.x) / zoom, y: (bounds.y - card.y) / zoom, width: bounds.width / zoom, height: bounds.height / zoom },
         leafBox: { x: (leafBounds.x - card.x) / zoom, y: (leafBounds.y - card.y) / zoom,
@@ -72,14 +79,24 @@ function canvasInkCandidates(points) {
   const left = Math.min(...xs) - 16, right = Math.max(...xs) + 16;
   const top = Math.min(...ys) - 16, bottom = Math.max(...ys) + 16;
   const state = canvasState();
-  return [...viewport.querySelectorAll('[data-widget], [data-part], [data-widget-icon]')].flatMap(element => {
-    const bounds = element.getBoundingClientRect();
-    if (!bounds.width || !bounds.height || bounds.right < left || bounds.left > right ||
-        bounds.bottom < top || bounds.top > bottom) return [];
+  const overlaps = bounds => bounds.width > 0 && bounds.height > 0 &&
+    bounds.right >= left && bounds.left <= right && bounds.bottom >= top && bounds.top <= bottom;
+  const candidates = [];
+  function addCandidate(element, bounds) {
+    if (!overlaps(bounds)) return;
     const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     const { target } = describe(point, state, element);
-    return [{ target, bounds: [bounds.x, bounds.y, bounds.width, bounds.height] }];
-  });
+    candidates.push({ target, bounds: [bounds.x, bounds.y, bounds.width, bounds.height] });
+  }
+  for (const widget of viewport.querySelectorAll('[data-widget]')) {
+    const bounds = widget.getBoundingClientRect();
+    if (!overlaps(bounds)) continue;
+    addCandidate(widget, bounds);
+    for (const element of widget.querySelectorAll('[data-part], [data-widget-icon], [data-component]')) {
+      addCandidate(element, element.getBoundingClientRect());
+    }
+  }
+  return candidates;
 }
 
 function appendInk(entry, stroke, { t, x, y }) {
@@ -172,7 +189,7 @@ function startVoice(entry) {
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onstart = () => {
-    if (!entry.stopping) announce('Listening…');
+    if (!entry.stopping) showVoiceTranscript(entry);
   };
   recognition.onaudiostart = () => { if (entry.stopping) stopVoice(entry); };
   recognition.onresult = (event) => {
@@ -191,7 +208,7 @@ function startVoice(entry) {
         confidence: result.isFinal ? result[0].confidence : null,
       });
     }
-    if (!entry.stopping) announce('Listening…', transcriptFor(entry));
+    if (!entry.stopping) showVoiceTranscript(entry);
   };
   recognition.onerror = (event) => {
     entry.speechError = event.error || 'recognition-error';
@@ -222,6 +239,22 @@ function speechMessage(error) {
 
 const transcriptFor = entry => phrases(entry).map(segment => segment.text).join(' ');
 
+function showVoiceTranscript(entry) {
+  const transcript = transcriptFor(entry);
+  const status = entry.stopping ? 'Finishing' : 'Listening';
+  if (transcript) announce(status, transcript);
+  else showLoadingTranscript(`${status}…`);
+}
+
+function setRecordButton(state) {
+  if (!recordButton) return;
+  const recording = state === 'recording';
+  const finishing = state === 'finishing';
+  recordButton.setAttribute('aria-pressed', String(recording));
+  recordButton.disabled = finishing;
+  recordButton.title = finishing ? 'Finishing recording…' : recording ? 'Stop recording (R)' : 'Start recording (R)';
+}
+
 function start() {
   if (session) return;
   const entry = session = {
@@ -237,13 +270,15 @@ function start() {
   };
   showLaser(pointer);
   setProjectRecording?.(true);
+  setRecordButton('recording');
   setTranscriptRecording(true);
-  announce('Starting microphone…');
+  showLoadingTranscript('Starting microphone…');
   sample(entry);
   entry.sampler = setInterval(() => sample(entry), sampleInterval);
   entry.voiceReady = prepareDictation(entry, {
     caption: (label, detail) => { if (!entry.stopping) announce(label, detail); },
-    update: () => announce(entry.stopping ? 'Finishing' : 'Listening', transcriptFor(entry)),
+    loading: label => { if (!entry.stopping) showLoadingTranscript(label); },
+    update: () => showVoiceTranscript(entry),
   }, startVoice);
 }
 
@@ -280,21 +315,29 @@ async function stop() {
   clearInterval(entry.sampler);
   setProjectRecording?.(false);
   hideLaser();
+  setRecordButton('finishing');
   setTranscriptRecording(false);
-  announce('Finishing', transcriptFor(entry));
-  await finishVoice(entry);
-  const report = buildPointingReport(entry, phrases(entry));
-  if (entry.ink.length) report.ink = entry.ink;
+  showVoiceTranscript(entry);
+  let report;
   try {
+    await finishVoice(entry);
+    report = buildPointingReport(entry, phrases(entry));
+    if (entry.ink.length) report.ink = entry.ink;
+    const silent = !report.transcript && report.speech.error === 'no-speech';
+    if (silent) showNoSpeech();
     const { status } = await requestJSON('/feedback', { body: report, timeout: 30000 });
     if (status === 'queued' || status === 'sent') {
-      hideTranscript();
+      if (!silent) hideTranscript();
     } else if (status === 'no-transcript') {
-      announce(report.speech.detail || speechMessage(report.speech.error), '', 4500);
+      if (!silent) announce(report.speech.detail || speechMessage(report.speech.error), '', 4500);
     } else {
       announce(status === 'unconfirmed' ? 'Saved locally · Chat delivery unconfirmed' : 'Saved locally · Chat unavailable', '', 5000);
     }
   } catch {
+    if (!report) {
+      announce('Could not save the recording', '', 5000);
+      return;
+    }
     // Keep unsaved feedback available without triggering a download or another surface.
     try {
       localStorage.setItem('magic-wand-unsent-' + report.id, JSON.stringify(report));
@@ -304,6 +347,7 @@ async function stop() {
     }
   } finally {
     session = null;
+    setRecordButton('idle');
   }
 }
 
@@ -363,6 +407,7 @@ document.documentElement.addEventListener('pointerleave', event => {
   clearLaser();
 });
 addEventListener('blur', () => { if (session) finishInk(session, 'cancel'); });
+recordButton?.addEventListener('click', toggleRecording);
 addEventListener('keydown', (event) => {
   if (!event.isTrusted || event.code !== 'KeyR' || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
