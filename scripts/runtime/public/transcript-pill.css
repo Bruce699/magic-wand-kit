@@ -54,6 +54,7 @@
   --caption-loading-text: #58545f;
 }
 .wand-record {
+  --caption-dot-tint: #ff0c30;
   appearance: none;
   z-index: 20002;
   display: grid;
@@ -64,6 +65,7 @@
   border-radius: 50%;
   color: var(--caption-dot-tint);
   cursor: pointer;
+  transition: background-color 140ms ease-out;
 }
 .wand-record:focus-visible {
   outline: 2px solid var(--caption-final-text);
@@ -83,6 +85,9 @@
   width: 10px;
   height: 10px;
   border-radius: 2px;
+}
+.wand-record:not(:disabled):hover {
+  background-color: color-mix(in srgb, color-mix(in srgb, white 14%, var(--caption-surface)) var(--caption-opacity, 90%), transparent);
 }
 .wand-record:not(:disabled):hover .wand-record-icon {
   filter: brightness(1.3);
@@ -147,4 +152,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .caption[data-recording] .caption-dot, .caption-word-enter { animation: none; }
+  .wand-record { transition: none; }
 }
