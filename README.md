@@ -6,7 +6,7 @@ Point or draw on a local web project while you speak. When you finish recording,
 
 Paste this into the local Codex chat where you are working on your project.
 
-> Apply Magic Wand Kit to this project and connect it to this chat. Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md
+> Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md to update and launch Magic Wand Kit for this project. Open the overlay in this chat and verify the round Record button is visible.
 
 If the skill is already installed, ask **“Use `$magic-wand-kit` on this project.”** The skill wraps the local preview or opens a standalone canvas.
 

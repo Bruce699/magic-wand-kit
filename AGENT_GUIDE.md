@@ -4,7 +4,7 @@ Install Magic Wand Kit from GitHub and launch it in the **same local Codex chat*
 
 ## Share prompt
 
-> Apply Magic Wand Kit to this project and connect it to this chat. Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md
+> Follow https://github.com/Bruce699/magic-wand-kit/blob/main/AGENT_GUIDE.md to update and launch Magic Wand Kit for this project. Open the overlay in this chat and verify the round Record button is visible.
 
 ## Install or update from GitHub
 
@@ -28,7 +28,8 @@ Read the installed `SKILL.md` directly and continue in this turn. If the install
 
 1. In the invoking chat's shell, run `node "$skill_path/scripts/runtime/server.cjs" --check-chat`. The runner requires Node.js 22+ and a Codex CLI with `queue` support. It uses the Desktop-bundled CLI when available and takes the destination from the shell's `CODEX_THREAD_ID`. If the check fails, report the specific blocker. Leave `CODEX_THREAD_ID` as supplied by Codex.
 2. Launch `node "$skill_path/scripts/runtime/server.cjs" --url "<loopback-project-url>"` in that same shell. Reuse the project's running local web preview or start its documented dev command. Include the route the user is working on. Project mode wraps the preview and injects the pointing bridge at runtime, so setup needs no changes to the project. Omit `--url` for the standalone canvas if there's no local browser preview. Keep the Wand process running and capture its printed URL.
-3. Open that URL in the current chat's browser pane. Verify the preview loads and the launcher reports the current chat as linked. Leave the tab open and give the user the URL. If the pane is unavailable, give the printed URL. If the project blocks embedding or the shortcut, explain the limitation and offer the standalone canvas.
+3. Open the Magic Wand URL printed by the launcher in the current chat's browser pane. The original project URL is the input to the launcher. The printed URL is the overlay the user should work in. Verify that the project preview loads and the round **Record** button is visible at the top center, even before recording. Verify the launcher is linked to the current chat. Leave the overlay open and share its URL.
+4. If the button is missing, check the tab address and open the printed overlay URL. If it is already the overlay, verify the installed checkout is current, launch the updated runtime, and open its new URL. If the browser pane is unavailable, give the printed overlay URL and say the visual check is pending. If the project blocks embedding or the shortcut, explain the limitation and offer the standalone canvas.
 
 Tell the user to click the top record button or press **R** with the preview focused, then point and speak. Click again or press **R** to finish and send. A floating single-line pill displays their words. The laser cursor's fading trail gets longer as they move faster, up to a fixed limit. Holding the trackpad click or primary mouse button and dragging draws ink that stays solid for 1.5 seconds after release, then fades over 0.8 seconds. A new press while ink is visible restores the whole group to full opacity. The countdown restarts on release. Two-finger pan and zoom work as usual. Speech and drawn annotations queue automatically in this chat, including drawings on their own. A test recording can send a real chat message, so leave recording to the user.
 
