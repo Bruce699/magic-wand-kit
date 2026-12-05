@@ -204,7 +204,7 @@ async function main() {
     setInterval(() => {
       if (recording && recording.state !== 'done' && Date.now() - recording.lastPoll > 12000) voice.stop(recording.id, true);
     }, 1000).unref();
-    console.log(`Magic Wand Kit · http://${host}/`);
+    console.log(`Open Magic Wand overlay in Codex: http://${host}/`);
     console.log(`Linked to Codex chat ${chat.threadId}. Local reports: ${inbox}`);
     console.log(voice ? 'Using on-device Mac dictation.' : 'Using browser speech recognition.');
   } catch (error) {
